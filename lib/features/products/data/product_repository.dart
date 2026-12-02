@@ -9,9 +9,7 @@ class ProductRepository {
   final AppDatabase _database;
   static const Uuid _uuid = Uuid();
 
-  String _normalizeSku(String sku) {
-    return sku.trim().toUpperCase();
-  }
+  String _normalizeSku(String sku) => sku.trim().toUpperCase();
 
   String? _normalizeOptionalText(String? value) {
     final normalized = value?.trim();
@@ -23,10 +21,26 @@ class ProductRepository {
     String? excludingProductId,
   }) async {
     final existing = await findBySku(sku);
-
     if (existing != null && existing.id != excludingProductId) {
       throw StateError('Ya existe un producto con el código SKU $sku.');
     }
+  }
+
+  /// No considera actividad la fila inicial de saldo cuando su cantidad es 0.
+  Future<bool> _hasInventoryActivity(String productId) async {
+    final movement =
+        await (_database.select(_database.inventoryMovements)
+              ..where((table) => table.productId.equals(productId))
+              ..limit(1))
+            .getSingleOrNull();
+
+    if (movement != null) return true;
+
+    final balance = await (_database.select(
+      _database.inventoryBalances,
+    )..where((table) => table.productId.equals(productId))).getSingleOrNull();
+
+    return balance != null && balance.quantityMilliUnits != 0;
   }
 
   Future<String> createProduct({
@@ -44,16 +58,13 @@ class ProductRepository {
     if (normalizedSku.isEmpty || normalizedName.isEmpty) {
       throw ArgumentError('El código y el nombre son obligatorios.');
     }
-
     if (normalizedUnit.isEmpty) {
       throw ArgumentError('La unidad de medida es obligatoria.');
     }
 
     final id = _uuid.v4();
-
     await _database.transaction(() async {
       await _ensureSkuAvailable(normalizedSku);
-
       await _database
           .into(_database.products)
           .insert(
@@ -68,7 +79,6 @@ class ProductRepository {
             ),
           );
     });
-
     return id;
   }
 
@@ -88,20 +98,45 @@ class ProductRepository {
     if (normalizedSku.isEmpty || normalizedName.isEmpty) {
       throw ArgumentError('El código y el nombre son obligatorios.');
     }
-
     if (normalizedUnit.isEmpty) {
       throw ArgumentError('La unidad de medida es obligatoria.');
     }
 
     await _database.transaction(() async {
       final existing = await findById(id);
-
       if (existing == null) {
         throw StateError('El producto que intentas actualizar no existe.');
       }
 
-      await _ensureSkuAvailable(normalizedSku, excludingProductId: id);
+      final unitChanged = existing.unit != normalizedUnit;
+      final inventoryTrackingChanged =
+          existing.trackInventory != trackInventory;
 
+      if (unitChanged || inventoryTrackingChanged) {
+        if (await _hasInventoryActivity(id)) {
+          if (unitChanged && inventoryTrackingChanged) {
+            throw StateError(
+              'No se puede cambiar la unidad de medida ni el control de '
+              'inventario de un producto con movimientos o existencias. '
+              'Registra un procedimiento de conversión o ajuste controlado.',
+            );
+          }
+          if (unitChanged) {
+            throw StateError(
+              'No se puede cambiar la unidad de medida de un producto con '
+              'movimientos o existencias. La modificación alteraría la '
+              'interpretación de su historial.',
+            );
+          }
+          throw StateError(
+            'No se puede modificar el control de inventario de un producto '
+            'con movimientos o existencias. La modificación afectaría la '
+            'trazabilidad de su inventario.',
+          );
+        }
+      }
+
+      await _ensureSkuAvailable(normalizedSku, excludingProductId: id);
       await (_database.update(
         _database.products,
       )..where((table) => table.id.equals(id))).write(
@@ -122,11 +157,9 @@ class ProductRepository {
 
   Stream<List<Product>> watchAll({bool includeInactive = false}) {
     final query = _database.select(_database.products);
-
     if (!includeInactive) {
       query.where((table) => table.isActive.equals(true));
     }
-
     query.orderBy([(table) => OrderingTerm.asc(table.name)]);
     return query.watch();
   }
@@ -151,12 +184,10 @@ class ProductRepository {
     if (amountMinorUnits < 0) {
       throw ArgumentError('El precio no puede ser negativo.');
     }
-
     final normalizedCurrency = currencyCode.trim().toUpperCase();
 
     await _database.transaction(() async {
       final product = await findById(productId);
-
       if (product == null || !product.isActive) {
         throw StateError('El producto no existe o está inactivo.');
       }
@@ -165,7 +196,6 @@ class ProductRepository {
           await (_database.select(_database.currencies)
                 ..where((table) => table.code.equals(normalizedCurrency)))
               .getSingleOrNull();
-
       if (currency == null || !currency.isActive) {
         throw StateError('La moneda no existe o está inactiva.');
       }
@@ -205,7 +235,6 @@ class ProductRepository {
   Future<void> setActive(String productId, bool active) async {
     await _database.transaction(() async {
       final product = await findById(productId);
-
       if (product == null) {
         throw StateError('El producto que intentas modificar no existe.');
       }

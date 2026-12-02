@@ -1,6 +1,6 @@
 enum SalePaymentType { cash, credit }
 
-enum SalePaymentStatus { unpaid, partial, paid }
+enum SalePaymentStatus { unpaid, partial, paid, cancelled }
 
 /// Datos de pago inicial al registrar una venta.
 class SalePaymentInput {
@@ -79,6 +79,7 @@ class SalePaymentService {
   SalePaymentSummary summarize({
     required int totalMinorUnits,
     required int paidMinorUnits,
+    bool cancelled = false,
   }) {
     if (totalMinorUnits <= 0) {
       throw ArgumentError('El total de la venta debe ser mayor que cero.');
@@ -88,12 +89,15 @@ class SalePaymentService {
       throw ArgumentError('El importe pagado no es válido.');
     }
 
-    final balance = totalMinorUnits - paidMinorUnits;
-    final status = switch (balance) {
-      0 => SalePaymentStatus.paid,
-      _ when paidMinorUnits == 0 => SalePaymentStatus.unpaid,
-      _ => SalePaymentStatus.partial,
-    };
+    final balance = cancelled ? 0 : totalMinorUnits - paidMinorUnits;
+
+    final status = cancelled
+        ? SalePaymentStatus.cancelled
+        : switch (balance) {
+            0 => SalePaymentStatus.paid,
+            _ when paidMinorUnits == 0 => SalePaymentStatus.unpaid,
+            _ => SalePaymentStatus.partial,
+          };
 
     return SalePaymentSummary(
       totalMinorUnits: totalMinorUnits,

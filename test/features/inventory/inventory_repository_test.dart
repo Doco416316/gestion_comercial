@@ -238,35 +238,46 @@ void main() {
     );
   });
 
-  test(
-    'Permite corregir movimientos cuando se desactiva el control de inventario',
-    () async {
-      final originalId = await repository.registerMovement(
-        productId: productId,
-        movementType: 'entry',
-        quantityMilliUnits: 10000,
-        reason: 'Inventario inicial',
-      );
+  test('Impide desactivar el control de inventario cuando existen movimientos '
+      'y permite corregir el movimiento histórico', () async {
+    final originalId = await repository.registerMovement(
+      productId: productId,
+      movementType: 'entry',
+      quantityMilliUnits: 10000,
+      reason: 'Inventario inicial',
+    );
 
-      await (database.update(database.products)
+    // La configuración queda protegida cuando existe historial.
+    await expectLater(
+      (database.update(database.products)
             ..where((table) => table.id.equals(productId)))
-          .write(const ProductsCompanion(trackInventory: Value(false)));
+          .write(const ProductsCompanion(trackInventory: Value(false))),
+      throwsA(isA<Exception>()),
+    );
 
-      await repository.correctMovement(
-        originalMovementId: originalId,
-        reason: 'Corrección de movimiento histórico',
-      );
+    final product = await (database.select(
+      database.products,
+    )..where((table) => table.id.equals(productId))).getSingle();
 
-      expect(await repository.getStock(productId), 0);
+    expect(product.trackInventory, isTrue);
+    expect(await repository.getStock(productId), 10000);
 
-      final history = await repository.getMovementHistory(productId);
-      expect(history.length, 2);
-      expect(
-        history.where((movement) => movement.correctionOfId != null).length,
-        1,
-      );
-    },
-  );
+    // La protección de configuración no debe impedir las correcciones
+    // compensatorias del historial.
+    await repository.correctMovement(
+      originalMovementId: originalId,
+      reason: 'Corrección de movimiento histórico',
+    );
+
+    expect(await repository.getStock(productId), 0);
+
+    final history = await repository.getMovementHistory(productId);
+    expect(history.length, 2);
+    expect(
+      history.where((movement) => movement.correctionOfId != null).length,
+      1,
+    );
+  });
 
   test(
     'watchInventory incluye productos con saldo cero y actualiza existencias',

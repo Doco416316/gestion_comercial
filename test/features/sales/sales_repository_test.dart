@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gestion_comercial/core/database/app_database.dart';
 import 'package:gestion_comercial/features/sales/data/sales_repository.dart';
 import 'package:gestion_comercial/features/sales/domain/sale_payment_service.dart';
+import 'package:gestion_comercial/features/settings/data/currency_repository.dart';
 
 void main() {
   late AppDatabase db;
@@ -52,7 +53,7 @@ void main() {
         .into(db.exchangeRates)
         .insert(
           ExchangeRatesCompanion.insert(
-            id: 'rate-$currencyCode',
+            id: 'rate-$currencyCode-${effectiveAt.microsecondsSinceEpoch}',
             currencyCode: currencyCode,
             rateToBase: rate,
             effectiveAt: effectiveAt,
@@ -115,6 +116,35 @@ void main() {
     );
   }
 
+  Future<String> createCancelledSale({
+    int totalMinorUnits = 10000,
+    int initialPaymentMinorUnits = 10000,
+  }) async {
+    await seedBaseCurrency();
+
+    final productId = await seedProduct(trackInventory: false);
+    final saleId = await draft(customerId: await seedCustomer());
+
+    await repository.addDetail(
+      saleId: saleId,
+      productId: productId,
+      quantityMilliUnits: 1000,
+      unitPriceMinorUnits: totalMinorUnits,
+    );
+
+    await repository.confirmSale(
+      saleId: saleId,
+      initialPaymentMinorUnits: initialPaymentMinorUnits,
+    );
+
+    await repository.cancelSale(
+      saleId: saleId,
+      reason: 'Cancelación para prueba de devolución',
+    );
+
+    return saleId;
+  }
+
   group('SalesRepository - borradores y detalles', () {
     test('rechaza crédito sin cliente registrado', () async {
       await seedBaseCurrency();
@@ -133,12 +163,14 @@ void main() {
         await seedBaseCurrency();
         final productId = await seedProduct(trackInventory: false);
         final saleId = await draft(customerId: await seedCustomer());
+
         await repository.addDetail(
           saleId: saleId,
           productId: productId,
           quantityMilliUnits: 2000,
           unitPriceMinorUnits: 5000,
         );
+
         final sale = await repository.findById(saleId);
         expect(sale!.subtotalMinorUnits, 10000);
         expect(sale.totalMinorUnits, 10000);
@@ -150,13 +182,16 @@ void main() {
       await seedBaseCurrency();
       final productId = await seedProduct(trackInventory: false);
       final saleId = await draft(customerId: await seedCustomer());
+
       final detailId = await repository.addDetail(
         saleId: saleId,
         productId: productId,
         quantityMilliUnits: 1000,
         unitPriceMinorUnits: 1000,
       );
+
       await repository.removeDetail(saleId: saleId, detailId: detailId);
+
       final sale = await repository.findById(saleId);
       expect(sale!.totalMinorUnits, 0);
     });
@@ -169,21 +204,26 @@ void main() {
         await seedBaseCurrency();
         final productId = await seedProduct();
         await seedStock(productId, 5000);
+
         final saleId = await draft(type: SalePaymentType.cash);
+
         await repository.addDetail(
           saleId: saleId,
           productId: productId,
           quantityMilliUnits: 2000,
           unitPriceMinorUnits: 3000,
         );
+
         await repository.confirmSale(
           saleId: saleId,
           initialPaymentMinorUnits: 6000,
         );
+
         final sale = await repository.findById(saleId);
         final balance = await (db.select(
           db.inventoryBalances,
         )..where((r) => r.productId.equals(productId))).getSingle();
+
         expect(sale!.status, 'confirmed');
         expect(await repository.getPaidAmount(saleId), 6000);
         expect(await repository.getOutstandingBalance(saleId), 0);
@@ -197,13 +237,16 @@ void main() {
         await seedBaseCurrency();
         final productId = await seedProduct();
         await seedStock(productId, 1000);
+
         final saleId = await draft(type: SalePaymentType.cash);
+
         await repository.addDetail(
           saleId: saleId,
           productId: productId,
           quantityMilliUnits: 2000,
           unitPriceMinorUnits: 3000,
         );
+
         await expectLater(
           repository.confirmSale(
             saleId: saleId,
@@ -211,6 +254,7 @@ void main() {
           ),
           throwsA(anything),
         );
+
         expect((await repository.findById(saleId))!.status, 'draft');
         expect(await repository.getDetails(saleId), hasLength(1));
         expect(await repository.getPayments(saleId), isEmpty);
@@ -221,22 +265,26 @@ void main() {
       await seedBaseCurrency();
       final productId = await seedProduct(trackInventory: false);
       final saleId = await draft(type: SalePaymentType.cash);
+
       await repository.addDetail(
         saleId: saleId,
         productId: productId,
         quantityMilliUnits: 1000,
         unitPriceMinorUnits: 5000,
       );
+
       await expectLater(
         repository.confirmSale(saleId: saleId, initialPaymentMinorUnits: 1000),
         throwsArgumentError,
       );
+
       expect((await repository.findById(saleId))!.status, 'draft');
     });
 
     test('no permite confirmar venta sin detalles', () async {
       await seedBaseCurrency();
       final saleId = await draft(customerId: await seedCustomer());
+
       await expectLater(
         repository.confirmSale(saleId: saleId),
         throwsA(isA<StateError>()),
@@ -245,21 +293,76 @@ void main() {
   });
 
   group('SalesRepository - pagos a crédito', () {
-    test('registra pago inicial parcial y abono posterior', () async {
+    test('guarda la tasa del pago inicial según su fecha y conserva la tasa de la venta', () async {
       await seedBaseCurrency();
+      await seedForeignCurrency();
+
+      final paymentDate = date.add(const Duration(days: 5));
+
+      await seedExchangeRate(
+        currencyCode: 'USD',
+        rate: '25',
+        effectiveAt: date,
+      );
+
+      await seedExchangeRate(
+        currencyCode: 'USD',
+        rate: '30',
+        effectiveAt: paymentDate,
+      );
+
       final productId = await seedProduct(trackInventory: false);
-      final saleId = await draft(customerId: await seedCustomer());
+
+      final saleId = await repository.createDraft(
+        customerId: await seedCustomer(),
+        saleDate: date,
+        currencyCode: 'USD',
+        paymentType: SalePaymentType.credit,
+      );
+
       await repository.addDetail(
         saleId: saleId,
         productId: productId,
         quantityMilliUnits: 1000,
         unitPriceMinorUnits: 10000,
       );
+
+      await repository.confirmSale(
+        saleId: saleId,
+        initialPaymentMinorUnits: 2500,
+        paymentDate: paymentDate,
+      );
+
+      final sale = await repository.findById(saleId);
+      final payments = await repository.getPayments(saleId);
+
+      expect(sale!.exchangeRateToBaseSnapshot, '25');
+      expect(payments, hasLength(1));
+      expect(payments.single.paymentDate, paymentDate);
+      expect(payments.single.exchangeRateToBaseSnapshot, '30');
+      expect(payments.single.amountMinorUnits, 2500);
+      expect(payments.single.appliedAmountMinorUnits, 2500);
+    });
+
+    test('registra pago inicial parcial y abono posterior', () async {
+      await seedBaseCurrency();
+      final productId = await seedProduct(trackInventory: false);
+      final saleId = await draft(customerId: await seedCustomer());
+
+      await repository.addDetail(
+        saleId: saleId,
+        productId: productId,
+        quantityMilliUnits: 1000,
+        unitPriceMinorUnits: 10000,
+      );
+
       await repository.confirmSale(
         saleId: saleId,
         initialPaymentMinorUnits: 2500,
       );
+
       expect(await repository.getOutstandingBalance(saleId), 7500);
+
       await repository.registerPayment(
         saleId: saleId,
         amountMinorUnits: 2500,
@@ -267,7 +370,9 @@ void main() {
         paymentDate: date.add(const Duration(days: 5)),
         paymentMethod: 'cash',
       );
+
       final summary = await repository.getPaymentSummary(saleId);
+
       expect(summary.paidMinorUnits, 5000);
       expect(summary.balanceMinorUnits, 5000);
       expect(summary.status, SalePaymentStatus.partial);
@@ -317,6 +422,69 @@ void main() {
       expect(summary.balanceMinorUnits, 5000);
     });
 
+    test(
+      'permite abonar una venta aunque su moneda original esté inactiva',
+      () async {
+        await seedBaseCurrency();
+        await seedForeignCurrency();
+
+        await seedExchangeRate(
+          currencyCode: 'USD',
+          rate: '25',
+          effectiveAt: date,
+        );
+
+        final productId = await seedProduct(trackInventory: false);
+
+        final saleId = await repository.createDraft(
+          customerId: await seedCustomer(),
+          saleDate: date,
+          currencyCode: 'USD',
+          paymentType: SalePaymentType.credit,
+        );
+
+        await repository.addDetail(
+          saleId: saleId,
+          productId: productId,
+          quantityMilliUnits: 1000,
+          unitPriceMinorUnits: 10000,
+        );
+
+        await repository.confirmSale(saleId: saleId);
+
+        await CurrencyRepository(db).setActive('USD', false);
+
+        final paymentId = await repository.registerPayment(
+          saleId: saleId,
+          amountMinorUnits: 2500,
+          currencyCode: 'CUP',
+          paymentDate: date.add(const Duration(days: 5)),
+          paymentMethod: 'cash',
+        );
+
+        final payments = await repository.getPayments(saleId);
+
+        expect(payments, hasLength(1));
+        expect(payments.single.id, paymentId);
+        expect(payments.single.currencyCode, 'CUP');
+        expect(payments.single.appliedAmountMinorUnits, 100);
+        expect(await repository.getOutstandingBalance(saleId), 9900);
+
+        await expectLater(
+          repository.registerPayment(
+            saleId: saleId,
+            amountMinorUnits: 100,
+            currencyCode: 'USD',
+            paymentDate: date.add(const Duration(days: 5)),
+            paymentMethod: 'cash',
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(await repository.getPayments(saleId), hasLength(1));
+      },
+    );
+
     test('rechaza pago extranjero si no existe tasa histórica', () async {
       await seedBaseCurrency();
       await seedForeignCurrency();
@@ -352,13 +520,16 @@ void main() {
       await seedBaseCurrency();
       final productId = await seedProduct(trackInventory: false);
       final saleId = await draft(customerId: await seedCustomer());
+
       await repository.addDetail(
         saleId: saleId,
         productId: productId,
         quantityMilliUnits: 1000,
         unitPriceMinorUnits: 1000,
       );
+
       await repository.confirmSale(saleId: saleId);
+
       await expectLater(
         repository.registerPayment(
           saleId: saleId,
@@ -369,6 +540,7 @@ void main() {
         ),
         throwsArgumentError,
       );
+
       expect(await repository.getPayments(saleId), isEmpty);
     });
 
@@ -376,13 +548,16 @@ void main() {
       await seedBaseCurrency();
       final productId = await seedProduct(trackInventory: false);
       final saleId = await draft(customerId: await seedCustomer());
+
       await repository.addDetail(
         saleId: saleId,
         productId: productId,
         quantityMilliUnits: 1000,
         unitPriceMinorUnits: 1000,
       );
+
       await repository.confirmSale(saleId: saleId);
+
       await expectLater(
         repository.addDetail(
           saleId: saleId,
@@ -426,8 +601,8 @@ void main() {
           reason: '  Cancelación solicitada por el cliente  ',
         );
 
-        // La venta queda cancelada y conserva su motivo.
         final sale = await repository.findById(saleId);
+
         expect(sale!.status, 'cancelled');
         expect(sale.cancelledAt, isNotNull);
         expect(
@@ -435,14 +610,12 @@ void main() {
           'Cancelación solicitada por el cliente',
         );
 
-        // El inventario vuelve a su cantidad original.
         final balance = await (db.select(
           db.inventoryBalances,
         )..where((row) => row.productId.equals(productId))).getSingle();
 
         expect(balance.quantityMilliUnits, 5000);
 
-        // Se conservan el movimiento original y su compensación.
         final movements = await (db.select(
           db.inventoryMovements,
         )..where((row) => row.productId.equals(productId))).get();
@@ -462,12 +635,20 @@ void main() {
         expect(correction.quantityMilliUnits, 2000);
         expect(correction.reason, 'Cancelación solicitada por el cliente');
 
-        // El pago histórico permanece intacto.
         final payments = await repository.getPayments(saleId);
+
         expect(payments, hasLength(1));
         expect(payments.single.amountMinorUnits, 2500);
 
-        // Una venta cancelada no admite nuevos pagos.
+        // La venta cancelada conserva el historial de cobros, pero no mantiene
+        // una deuda comercial pendiente.
+        final paymentSummary = await repository.getPaymentSummary(saleId);
+
+        expect(paymentSummary.totalMinorUnits, 20000);
+        expect(paymentSummary.paidMinorUnits, 2500);
+        expect(paymentSummary.balanceMinorUnits, 0);
+        expect(paymentSummary.status, SalePaymentStatus.cancelled);
+
         await expectLater(
           repository.registerPayment(
             saleId: saleId,
@@ -479,7 +660,6 @@ void main() {
           throwsA(isA<StateError>()),
         );
 
-        // Tampoco permite una segunda cancelación.
         await expectLater(
           repository.cancelSale(saleId: saleId, reason: 'Segundo intento'),
           throwsA(isA<StateError>()),
@@ -543,7 +723,6 @@ void main() {
         final details = await repository.getDetails(saleId);
         expect(details, hasLength(2));
 
-        // El último movimiento procesado provocará el error.
         final failingMovementId = details.last.inventoryMovementId!;
 
         final movementsBefore = await (db.select(db.inventoryMovements)).get();
@@ -557,13 +736,13 @@ void main() {
         )..where((row) => row.productId.equals(secondProductId))).getSingle();
 
         await db.customStatement('''
-      CREATE TRIGGER fail_sale_cancellation_test
-      BEFORE INSERT ON inventory_movements
-      WHEN NEW.correction_of_id = '$failingMovementId'
-      BEGIN
-        SELECT RAISE(ABORT, 'Fallo controlado de cancelación');
-      END
-    ''');
+          CREATE TRIGGER fail_sale_cancellation_test
+          BEFORE INSERT ON inventory_movements
+          WHEN NEW.correction_of_id = '$failingMovementId'
+          BEGIN
+            SELECT RAISE(ABORT, 'Fallo controlado de cancelación');
+          END
+        ''');
 
         try {
           await expectLater(
@@ -579,14 +758,12 @@ void main() {
           );
         }
 
-        // La venta debe seguir confirmada.
         final sale = await repository.findById(saleId);
 
         expect(sale!.status, 'confirmed');
         expect(sale.cancelledAt, isNull);
         expect(sale.cancellationReason, isNull);
 
-        // No debe quedar ninguna compensación parcial.
         final movementsAfter = await (db.select(db.inventoryMovements)).get();
 
         expect(movementsAfter, hasLength(movementsBefore.length));
@@ -596,7 +773,6 @@ void main() {
           isEmpty,
         );
 
-        // Ninguno de los dos saldos debe haber cambiado.
         final firstBalanceAfter = await (db.select(
           db.inventoryBalances,
         )..where((row) => row.productId.equals(firstProductId))).getSingle();
@@ -615,9 +791,351 @@ void main() {
           secondBalanceBefore.quantityMilliUnits,
         );
 
-        // No deben existir pagos nuevos.
         expect(await repository.getPayments(saleId), isEmpty);
       },
     );
+  });
+
+  group('SalesRepository - devoluciones', () {
+    test(
+      'registra una devolución parcial y conserva los pagos históricos',
+      () async {
+        final saleId = await createCancelledSale();
+
+        final refundId = await repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: 3000,
+          currencyCode: 'CUP',
+          refundDate: date.add(const Duration(days: 2)),
+          refundMethod: 'cash',
+          reference: 'REF-001',
+          notes: 'Primera devolución parcial',
+        );
+
+        final refunds = await repository.getRefunds(saleId);
+        final payments = await repository.getPayments(saleId);
+
+        expect(refunds, hasLength(1));
+        expect(refunds.single.id, refundId);
+        expect(refunds.single.amountMinorUnits, 3000);
+        expect(refunds.single.appliedAmountMinorUnits, 3000);
+        expect(refunds.single.currencyCode, 'CUP');
+        expect(refunds.single.refundMethod, 'cash');
+
+        expect(payments, hasLength(1));
+        expect(payments.single.amountMinorUnits, 10000);
+
+        expect(await repository.getRefundedAmount(saleId), 3000);
+        expect(await repository.getRefundableBalance(saleId), 7000);
+
+        // La cancelación elimina la deuda comercial, no el historial de pagos.
+        expect(await repository.getOutstandingBalance(saleId), 0);
+      },
+    );
+
+    test(
+      'permite completar la devolución mediante varias operaciones parciales',
+      () async {
+        final saleId = await createCancelledSale();
+
+        await repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: 4000,
+          currencyCode: 'CUP',
+          refundDate: date,
+          refundMethod: 'cash',
+        );
+
+        await repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: 6000,
+          currencyCode: 'CUP',
+          refundDate: date.add(const Duration(days: 1)),
+          refundMethod: 'transfer',
+        );
+
+        expect(await repository.getRefunds(saleId), hasLength(2));
+        expect(await repository.getRefundedAmount(saleId), 10000);
+        expect(await repository.getRefundableBalance(saleId), 0);
+      },
+    );
+
+    test('rechaza una devolución que supera el dinero recibido pendiente de devolver', () async {
+      final saleId = await createCancelledSale();
+
+      await repository.registerRefund(
+        saleId: saleId,
+        amountMinorUnits: 7000,
+        currencyCode: 'CUP',
+        refundDate: date,
+        refundMethod: 'cash',
+      );
+
+      await expectLater(
+        repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: 3001,
+          currencyCode: 'CUP',
+          refundDate: date,
+          refundMethod: 'cash',
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(await repository.getRefunds(saleId), hasLength(1));
+      expect(await repository.getRefundedAmount(saleId), 7000);
+      expect(await repository.getRefundableBalance(saleId), 3000);
+    });
+
+    test('no permite devolver una venta que no está cancelada', () async {
+      await seedBaseCurrency();
+
+      final productId = await seedProduct(trackInventory: false);
+      final saleId = await draft(customerId: await seedCustomer());
+
+      await repository.addDetail(
+        saleId: saleId,
+        productId: productId,
+        quantityMilliUnits: 1000,
+        unitPriceMinorUnits: 10000,
+      );
+
+      await repository.confirmSale(saleId: saleId);
+
+      await expectLater(
+        repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: 1000,
+          currencyCode: 'CUP',
+          refundDate: date,
+          refundMethod: 'cash',
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(await repository.getRefunds(saleId), isEmpty);
+    });
+
+    test('rechaza importes y métodos de devolución inválidos', () async {
+      final saleId = await createCancelledSale();
+
+      await expectLater(
+        repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: 0,
+          currencyCode: 'CUP',
+          refundDate: date,
+          refundMethod: 'cash',
+        ),
+        throwsArgumentError,
+      );
+
+      await expectLater(
+        repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: -100,
+          currencyCode: 'CUP',
+          refundDate: date,
+          refundMethod: 'cash',
+        ),
+        throwsArgumentError,
+      );
+
+      await expectLater(
+        repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: 100,
+          currencyCode: 'CUP',
+          refundDate: date,
+          refundMethod: '   ',
+        ),
+        throwsArgumentError,
+      );
+
+      await expectLater(
+        repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: 100,
+          currencyCode: 'CUP',
+          refundDate: date,
+          refundMethod: 'm' * 41,
+        ),
+        throwsArgumentError,
+      );
+
+      expect(await repository.getRefunds(saleId), isEmpty);
+    });
+
+    test(
+      'convierte una devolución extranjera y guarda la tasa de su fecha',
+      () async {
+        await seedBaseCurrency();
+        await seedForeignCurrency();
+
+        await seedExchangeRate(
+          currencyCode: 'USD',
+          rate: '25',
+          effectiveAt: date,
+        );
+
+        final productId = await seedProduct(trackInventory: false);
+        final saleId = await draft(customerId: await seedCustomer());
+
+        await repository.addDetail(
+          saleId: saleId,
+          productId: productId,
+          quantityMilliUnits: 1000,
+          unitPriceMinorUnits: 10000,
+        );
+
+        await repository.confirmSale(
+          saleId: saleId,
+          initialPaymentMinorUnits: 10000,
+        );
+
+        await repository.cancelSale(
+          saleId: saleId,
+          reason: 'Cancelación para probar conversión',
+        );
+
+        final refundId = await repository.registerRefund(
+          saleId: saleId,
+          amountMinorUnits: 200,
+          currencyCode: 'USD',
+          refundDate: date,
+          refundMethod: 'cash',
+        );
+
+        final refunds = await repository.getRefunds(saleId);
+
+        expect(refunds, hasLength(1));
+        expect(refunds.single.id, refundId);
+        expect(refunds.single.amountMinorUnits, 200);
+        expect(refunds.single.currencyCode, 'USD');
+        expect(refunds.single.exchangeRateToBaseSnapshot, '25');
+        expect(refunds.single.appliedAmountMinorUnits, 5000);
+
+        expect(await repository.getRefundableBalance(saleId), 5000);
+      },
+    );
+
+    test(
+      'rechaza una devolución extranjera si no existe tasa histórica',
+      () async {
+        await seedBaseCurrency();
+        await seedForeignCurrency();
+
+        final productId = await seedProduct(trackInventory: false);
+        final saleId = await draft(customerId: await seedCustomer());
+
+        await repository.addDetail(
+          saleId: saleId,
+          productId: productId,
+          quantityMilliUnits: 1000,
+          unitPriceMinorUnits: 10000,
+        );
+
+        await repository.confirmSale(
+          saleId: saleId,
+          initialPaymentMinorUnits: 10000,
+        );
+
+        await repository.cancelSale(
+          saleId: saleId,
+          reason: 'Cancelación para probar tasa inexistente',
+        );
+
+        await expectLater(
+          repository.registerRefund(
+            saleId: saleId,
+            amountMinorUnits: 200,
+            currencyCode: 'USD',
+            refundDate: date.add(const Duration(days: 5)),
+            refundMethod: 'cash',
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(await repository.getRefunds(saleId), isEmpty);
+        expect(await repository.getRefundableBalance(saleId), 10000);
+      },
+    );
+
+    test(
+      'no permite usar una moneda inactiva para una nueva devolución',
+      () async {
+        await seedBaseCurrency();
+        await seedForeignCurrency();
+
+        await seedExchangeRate(
+          currencyCode: 'USD',
+          rate: '25',
+          effectiveAt: date,
+        );
+
+        final productId = await seedProduct(trackInventory: false);
+        final saleId = await draft(customerId: await seedCustomer());
+
+        await repository.addDetail(
+          saleId: saleId,
+          productId: productId,
+          quantityMilliUnits: 1000,
+          unitPriceMinorUnits: 10000,
+        );
+
+        await repository.confirmSale(
+          saleId: saleId,
+          initialPaymentMinorUnits: 10000,
+        );
+
+        await repository.cancelSale(
+          saleId: saleId,
+          reason: 'Cancelación para probar moneda inactiva',
+        );
+
+        await CurrencyRepository(db).setActive('USD', false);
+
+        await expectLater(
+          repository.registerRefund(
+            saleId: saleId,
+            amountMinorUnits: 100,
+            currencyCode: 'USD',
+            refundDate: date,
+            refundMethod: 'cash',
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(await repository.getRefunds(saleId), isEmpty);
+      },
+    );
+
+    test('las devoluciones registradas son inmutables', () async {
+      final saleId = await createCancelledSale();
+
+      final refundId = await repository.registerRefund(
+        saleId: saleId,
+        amountMinorUnits: 2000,
+        currencyCode: 'CUP',
+        refundDate: date,
+        refundMethod: 'cash',
+      );
+
+      await expectLater(
+        db.customStatement(
+          "UPDATE sale_refunds SET amount_minor_units = 1000 "
+          "WHERE id = '$refundId'",
+        ),
+        throwsA(anything),
+      );
+
+      await expectLater(
+        db.customStatement("DELETE FROM sale_refunds WHERE id = '$refundId'"),
+        throwsA(anything),
+      );
+
+      expect(await repository.getRefunds(saleId), hasLength(1));
+      expect(await repository.getRefundedAmount(saleId), 2000);
+    });
   });
 }

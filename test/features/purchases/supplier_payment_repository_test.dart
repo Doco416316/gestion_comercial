@@ -440,4 +440,97 @@ void main() {
       expect(await paymentRepository.getByPurchase(purchaseId), hasLength(2));
     });
   });
+
+  group('SupplierPaymentRepository - inmutabilidad', () {
+    test('impide modificar o eliminar pagos mediante SQL directo', () async {
+      await insertUsdCurrency();
+      await registerRate(currencyCode: 'USD', rate: '400');
+
+      final purchaseId = await createPurchase(currencyCode: 'USD');
+
+      final paymentId = await pay(
+        purchaseId: purchaseId,
+        amountMinorUnits: 2500,
+        currencyCode: 'USD',
+      );
+
+      // No permite modificar directamente el registro.
+      await expectLater(
+        database.customStatement(
+          'UPDATE supplier_payments SET notes = ? WHERE id = ?',
+          ['Modificación no permitida', paymentId],
+        ),
+        throwsA(isA<Exception>()),
+      );
+
+      // El pago original permanece intacto.
+      var payments = await paymentRepository.getByPurchase(purchaseId);
+
+      expect(payments, hasLength(1));
+      expect(payments.first.id, paymentId);
+      expect(payments.first.notes, isNull);
+
+      // Tampoco permite eliminarlo directamente.
+      await expectLater(
+        database.customStatement('DELETE FROM supplier_payments WHERE id = ?', [
+          paymentId,
+        ]),
+        throwsA(isA<Exception>()),
+      );
+
+      // El historial continúa conservado.
+      payments = await paymentRepository.getByPurchase(purchaseId);
+
+      expect(payments, hasLength(1));
+      expect(payments.first.id, paymentId);
+      expect(payments.first.amountMinorUnits, 2500);
+    });
+  });
+
+  group('SupplierPaymentRepository - inmutabilidad', () {
+    test('impide modificar o eliminar pagos mediante SQL directo', () async {
+      await insertUsdCurrency();
+      await registerRate(currencyCode: 'USD', rate: '400');
+
+      final purchaseId = await createPurchase(currencyCode: 'USD');
+
+      final paymentId = await pay(
+        purchaseId: purchaseId,
+        amountMinorUnits: 2500,
+        currencyCode: 'USD',
+      );
+
+      // No permite modificar directamente el registro.
+      await expectLater(
+        database.customStatement(
+          'UPDATE supplier_payments SET notes = ? WHERE id = ?',
+          ['Modificación no permitida', paymentId],
+        ),
+        throwsA(isA<Exception>()),
+      );
+
+      // El pago original permanece intacto.
+      var payments = await paymentRepository.getByPurchase(purchaseId);
+
+      expect(payments, hasLength(1));
+      expect(payments.first.id, paymentId);
+      expect(payments.first.amountMinorUnits, 2500);
+      expect(payments.first.notes, isNull);
+
+      // Tampoco permite eliminarlo directamente.
+      await expectLater(
+        database.customStatement('DELETE FROM supplier_payments WHERE id = ?', [
+          paymentId,
+        ]),
+        throwsA(isA<Exception>()),
+      );
+
+      // El historial continúa conservado.
+      payments = await paymentRepository.getByPurchase(purchaseId);
+
+      expect(payments, hasLength(1));
+      expect(payments.first.id, paymentId);
+      expect(payments.first.amountMinorUnits, 2500);
+    });
+  });
 }
