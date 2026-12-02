@@ -1,6 +1,10 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
 part 'app_database.g.dart';
 
 // ============================================================
@@ -514,6 +518,23 @@ class SaleDetails extends Table {
 // PAGOS DE VENTAS
 // ============================================================
 
+class SaleRefunds extends Table {
+  TextColumn get id => text()();
+  TextColumn get saleId =>
+      text().references(Sales, #id, onDelete: KeyAction.restrict)();
+  IntColumn get amountMinorUnits => integer()();
+  TextColumn get currencyCode => text().references(Currencies, #code)();
+  TextColumn get exchangeRateToBaseSnapshot => text()();
+  IntColumn get appliedAmountMinorUnits => integer()();
+  DateTimeColumn get refundDate => dateTime()();
+  TextColumn get refundMethod => text().withLength(min: 1, max: 40)();
+  TextColumn get reference => text().nullable()();
+  TextColumn get notes => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 class SalePayments extends Table {
   TextColumn get id => text()();
 
@@ -567,6 +588,7 @@ class SalePayments extends Table {
     Sales,
     SaleDetails,
     SalePayments,
+    SaleRefunds,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -594,7 +616,7 @@ class AppDatabase extends _$AppDatabase {
   static final BigInt _maxSqliteInteger = BigInt.parse('9223372036854775807');
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 22;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -609,6 +631,8 @@ class AppDatabase extends _$AppDatabase {
 
       await _createInventoryProtection();
       await _createInventoryBalanceTriggers();
+      await _createInventoryBalanceIntegrityProtection();
+      await _createProductInventoryConfigurationProtection();
       await _createPurchaseIndexes();
       await _createFinancialHistoryProtection();
       await _createPurchaseLifecycleProtection();
@@ -618,6 +642,8 @@ class AppDatabase extends _$AppDatabase {
       await _createFinancialHistoryProtection();
       await _createBaseCurrencyHistoryProtection();
       await _createSalesCancellationProtection();
+      await _createPurchaseReceiptInventoryLinkProtection();
+      await _createSalesRefundProtection();
     },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
@@ -747,11 +773,84 @@ class AppDatabase extends _$AppDatabase {
       if (from < 17 && to >= 17) {
         await _createSalesCancellationProtection();
       }
+      // Versión 18: validar la correspondencia entre recepciones
+      // de compras y movimientos de inventario.
+      if (from < 18 && to >= 18) {
+        await _createPurchaseReceiptInventoryLinkProtection();
+      }
+
+      // Versión 19: impedir cambios de unidad o control de inventario
+      // cuando el producto ya tiene historial de inventario.
+      if (from < 19 && to >= 19) {
+        await _createProductInventoryConfigurationProtection();
+      }
+      if (from < 20 && to >= 20) {
+        await m.createTable(saleRefunds);
+        await _createSalesRefundProtection();
+        await _createBaseCurrencyHistoryProtection();
+      }
+      // Versión 21: proteger la integridad de los saldos de inventario.
+      if (from < 21 && to >= 21) {
+        // No se modifica ningún dato histórico. Si los saldos no coinciden
+        // con los movimientos, la migración debe abortar.
+        await _validateInventoryBalancesBeforeProtection();
+
+        // Actualiza los triggers para evitar el UPSERT que dispara
+        // incorrectamente la validación BEFORE INSERT.
+        await _createInventoryBalanceTriggers();
+
+        // Instala las protecciones después de validar los datos existentes.
+        await _createInventoryBalanceIntegrityProtection();
+      }
+      // Versión 22: corregir la restauración del saldo para que solo
+      // se ejecute al activar el control de inventario.
+      if (from < 22 && to >= 22) {
+        await _createInventoryBalanceTriggers();
+      }
     },
   );
 
   static QueryExecutor _openConnection() {
-    return driftDatabase(name: 'gestion_comercial');
+    if (!Platform.isWindows) {
+      // Android conserva el almacenamiento privado de la aplicación.
+      return driftDatabase(name: 'gestion_comercial');
+    }
+
+    return driftDatabase(
+      name: 'gestion_comercial',
+      native: DriftNativeOptions(databasePath: _windowsDatabasePath),
+    );
+  }
+
+  static Future<String> _windowsDatabasePath() async {
+    // En modo desarrollo, el ejecutable está dentro de build/windows/...
+    // Buscamos hacia arriba hasta encontrar la raíz del proyecto.
+    var directory = Directory(p.dirname(Platform.resolvedExecutable));
+
+    while (true) {
+      final pubspec = File(p.join(directory.path, 'pubspec.yaml'));
+
+      if (await pubspec.exists()) {
+        final databaseDirectory = Directory(p.join(directory.path, 'database'));
+
+        await databaseDirectory.create(recursive: true);
+
+        return p.join(databaseDirectory.path, 'gestion_comercial.sqlite');
+      }
+
+      final parent = directory.parent;
+
+      if (parent.path == directory.path) {
+        break;
+      }
+
+      directory = parent;
+    }
+
+    throw StateError(
+      'No se pudo localizar la raíz del proyecto gestion_comercial. '
+      'No se abrirá la base de datos en una ubicación alternativa.',
+    );
   }
 
   // ==========================================================
@@ -1056,6 +1155,54 @@ class AppDatabase extends _$AppDatabase {
         )
         WHERE NEW.cancellation_reason IS NULL
           OR length(trim(NEW.cancellation_reason)) NOT BETWEEN 1 AND 250;
+      END
+    ''');
+  }
+
+  /// Protecciones de integridad para el historial de devoluciones.
+  Future<void> _createSalesRefundProtection() async {
+    await customStatement('''
+      CREATE INDEX IF NOT EXISTS idx_sale_refunds_sale_date
+      ON sale_refunds (sale_id, refund_date)
+    ''');
+    await customStatement('''
+      DROP TRIGGER IF EXISTS validate_sale_refund_insert
+    ''');
+    await customStatement('''
+      CREATE TRIGGER validate_sale_refund_insert
+      BEFORE INSERT ON sale_refunds
+      BEGIN
+        SELECT RAISE(ABORT, 'Solo se pueden devolver ventas canceladas')
+        WHERE NOT EXISTS (SELECT 1 FROM sales
+          WHERE id = NEW.sale_id AND status = 'cancelled');
+        SELECT RAISE(ABORT, 'El importe de la devolución debe ser positivo')
+        WHERE typeof(NEW.amount_minor_units) <> 'integer'
+          OR NEW.amount_minor_units <= 0
+          OR typeof(NEW.applied_amount_minor_units) <> 'integer'
+          OR NEW.applied_amount_minor_units <= 0;
+        SELECT RAISE(ABORT, 'La devolución supera el importe recibido pendiente de devolver')
+        WHERE NEW.applied_amount_minor_units > (
+          COALESCE((SELECT SUM(applied_amount_minor_units)
+            FROM sale_payments WHERE sale_id = NEW.sale_id), 0)
+          - COALESCE((SELECT SUM(applied_amount_minor_units)
+            FROM sale_refunds WHERE sale_id = NEW.sale_id), 0)
+        );
+      END
+    ''');
+    await customStatement('DROP TRIGGER IF EXISTS prevent_sale_refund_update');
+    await customStatement('''
+      CREATE TRIGGER prevent_sale_refund_update
+      BEFORE UPDATE ON sale_refunds
+      BEGIN
+        SELECT RAISE(ABORT, 'Las devoluciones registradas son inmutables');
+      END
+    ''');
+    await customStatement('DROP TRIGGER IF EXISTS prevent_sale_refund_delete');
+    await customStatement('''
+      CREATE TRIGGER prevent_sale_refund_delete
+      BEFORE DELETE ON sale_refunds
+      BEGIN
+        SELECT RAISE(ABORT, 'Las devoluciones registradas no se pueden eliminar');
       END
     ''');
   }
@@ -1372,7 +1519,7 @@ END;
     FROM sqlite_master
     WHERE type = 'table'
       AND name IN ('currencies', 'exchange_rates', 'purchases',
-                   'supplier_payments', 'sales', 'sale_payments')
+                   'supplier_payments', 'sales', 'sale_payments', 'sale_refunds')
   ''').get();
 
     final existingTables = rows.map((row) => row.read<String>('name')).toSet();
@@ -1384,6 +1531,7 @@ END;
       'supplier_payments',
       'sales',
       'sale_payments',
+      'sale_refunds',
     };
 
     if (!existingTables.containsAll(requiredTables)) {
@@ -1406,6 +1554,7 @@ END;
         OR EXISTS (SELECT 1 FROM supplier_payments)
         OR EXISTS (SELECT 1 FROM sales)
         OR EXISTS (SELECT 1 FROM sale_payments)
+        OR EXISTS (SELECT 1 FROM sale_refunds)
       )
     BEGIN
       SELECT RAISE(
@@ -1419,6 +1568,55 @@ END;
   // ==========================================================
   // PROTECCIÓN DEL CICLO DE VIDA DE COMPRAS
   // ==========================================================
+
+  Future<void> _createPurchaseReceiptInventoryLinkProtection() async {
+    await customStatement('''
+      DROP TRIGGER IF EXISTS
+      validate_purchase_receipt_detail_inventory_link
+    ''');
+
+    await customStatement('''
+      CREATE TRIGGER validate_purchase_receipt_detail_inventory_link
+      BEFORE INSERT ON purchase_receipt_details
+      BEGIN
+        SELECT RAISE(
+          ABORT,
+          'El movimiento de inventario no corresponde al detalle recibido'
+        )
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM purchase_receipts r
+          JOIN purchase_details d
+            ON d.id = NEW.purchase_detail_id
+          JOIN products p
+            ON p.id = d.product_id
+          WHERE r.id = NEW.receipt_id
+            AND r.purchase_id = d.purchase_id
+            AND (
+              (
+                p.track_inventory = 0
+                AND NEW.inventory_movement_id IS NULL
+              )
+              OR (
+                p.track_inventory = 1
+                AND NEW.inventory_movement_id IS NOT NULL
+                AND EXISTS (
+                  SELECT 1
+                  FROM inventory_movements m
+                  WHERE m.id = NEW.inventory_movement_id
+                    AND m.product_id = d.product_id
+                    AND m.movement_type = 'entry'
+                    AND m.quantity_milli_units = NEW.quantity_milli_units
+                    AND m.reference =
+                      'receipt:' || NEW.receipt_id ||
+                      ';detail:' || NEW.purchase_detail_id
+                )
+              )
+            )
+        );
+      END
+    ''');
+  }
 
   Future<void> _createPurchaseLifecycleProtection() async {
     // Solo se pueden crear compras nuevas como borradores.
@@ -1868,6 +2066,101 @@ END;
     await _createCorrectionChainProtection();
   }
 
+  Future<void> _createInventoryBalanceIntegrityProtection() async {
+    // Se recrean para garantizar que las definiciones instaladas
+    // correspondan exactamente a esta versión del esquema.
+    await customStatement(
+      'DROP TRIGGER IF EXISTS validate_inventory_balance_insert',
+    );
+
+    await customStatement(
+      'DROP TRIGGER IF EXISTS validate_inventory_balance_update',
+    );
+
+    await customStatement(
+      'DROP TRIGGER IF EXISTS prevent_inventory_balance_delete',
+    );
+
+    await customStatement('''
+    CREATE TRIGGER validate_inventory_balance_insert
+    BEFORE INSERT ON inventory_balances
+    BEGIN
+      SELECT RAISE(
+        ABORT,
+        'El saldo no coincide con el historial de movimientos'
+      )
+      WHERE typeof(NEW.quantity_milli_units) <> 'integer'
+        OR NEW.quantity_milli_units < 0
+        OR NEW.quantity_milli_units <> COALESCE(
+          (
+            SELECT SUM(
+              CASE
+                WHEN movement_type IN (
+                  'entry',
+                  'positive_adjustment',
+                  'customer_return'
+                )
+                THEN quantity_milli_units
+                ELSE -quantity_milli_units
+              END
+            )
+            FROM inventory_movements
+            WHERE product_id = NEW.product_id
+          ),
+          0
+        );
+    END
+  ''');
+
+    await customStatement('''
+    CREATE TRIGGER validate_inventory_balance_update
+    BEFORE UPDATE ON inventory_balances
+    BEGIN
+      SELECT RAISE(
+        ABORT,
+        'No se puede cambiar el producto asociado al saldo'
+      )
+      WHERE NEW.product_id IS NOT OLD.product_id;
+
+      SELECT RAISE(
+        ABORT,
+        'El saldo no coincide con el historial de movimientos'
+      )
+      WHERE typeof(NEW.quantity_milli_units) <> 'integer'
+        OR NEW.quantity_milli_units < 0
+        OR NEW.quantity_milli_units <> COALESCE(
+          (
+            SELECT SUM(
+              CASE
+                WHEN movement_type IN (
+                  'entry',
+                  'positive_adjustment',
+                  'customer_return'
+                )
+                THEN quantity_milli_units
+                ELSE -quantity_milli_units
+              END
+            )
+            FROM inventory_movements
+            WHERE product_id = NEW.product_id
+          ),
+          0
+        );
+    END
+  ''');
+
+    await customStatement('''
+    CREATE TRIGGER prevent_inventory_balance_delete
+    BEFORE DELETE ON inventory_balances
+    BEGIN
+      SELECT RAISE(
+        ABORT,
+        'Los saldos de inventario no se pueden eliminar'
+      );
+    END
+  ''');
+  }
+
   Future<void> _createCorrectionChainProtection() async {
     await customStatement('''
       CREATE TRIGGER IF NOT EXISTS
@@ -1887,6 +2180,243 @@ END;
         );
       END
     ''');
+  }
+
+  // ==========================================================
+  // PROTECCIÓN DE CONFIGURACIÓN DE INVENTARIO DE PRODUCTOS
+  // ==========================================================
+
+  /// La unidad y el control de inventario definen cómo se interpretan
+  /// los movimientos y saldos históricos. Solo pueden cambiarse mientras
+  /// el producto no tenga movimientos ni un saldo distinto de cero.
+  ///
+  /// Una fila de saldo inicial con cantidad cero no constituye actividad.
+  Future<void> _createProductInventoryConfigurationProtection() async {
+    await customStatement('''
+      DROP TRIGGER IF EXISTS prevent_product_inventory_configuration_change
+    ''');
+
+    await customStatement('''
+      CREATE TRIGGER prevent_product_inventory_configuration_change
+      BEFORE UPDATE OF unit, track_inventory ON products
+      WHEN (
+        OLD.unit IS NOT NEW.unit
+        OR OLD.track_inventory IS NOT NEW.track_inventory
+      )
+      AND (
+        EXISTS (
+          SELECT 1
+          FROM inventory_movements
+          WHERE product_id = OLD.id
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM inventory_balances
+          WHERE product_id = OLD.id
+            AND quantity_milli_units <> 0
+        )
+      )
+      BEGIN
+        SELECT RAISE(
+          ABORT,
+          'No se puede cambiar la unidad ni el control de inventario de un producto con historial de inventario'
+        );
+      END
+    ''');
+  }
+
+  /// Comprueba que los saldos almacenados coincidan exactamente con
+  /// el historial inmutable de movimientos.
+  ///
+  /// Utiliza BigInt para evitar desbordamientos durante la validación.
+  /// No modifica ni repara datos: cualquier inconsistencia aborta
+  /// la migración.
+  Future<void> _validateInventoryBalancesBeforeProtection() async {
+    final productRows = await customSelect('''
+    SELECT id, track_inventory
+    FROM products
+  ''').get();
+
+    final movementRows = await customSelect('''
+    SELECT
+      id,
+      product_id,
+      movement_type,
+      quantity_milli_units,
+      typeof(quantity_milli_units) AS quantity_type,
+      reason
+    FROM inventory_movements
+  ''').get();
+
+    final balanceRows = await customSelect('''
+    SELECT
+      product_id,
+      quantity_milli_units,
+      typeof(quantity_milli_units) AS quantity_type
+    FROM inventory_balances
+  ''').get();
+
+    final trackedProductIds = <String>{};
+    final productIds = <String>{};
+
+    // Identificar todos los productos y los que controlan inventario.
+    for (final row in productRows) {
+      final id = row.read<String>('id');
+      final tracksInventory = row.read<int>('track_inventory');
+
+      productIds.add(id);
+
+      if (tracksInventory == 1) {
+        trackedProductIds.add(id);
+      } else if (tracksInventory != 0) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el producto $id tiene una configuración de inventario inválida.',
+        );
+      }
+    }
+
+    final calculatedBalances = <String, BigInt>{};
+
+    // Reconstruir los saldos exclusivamente desde el historial.
+    for (final row in movementRows) {
+      final movementId = row.read<String>('id');
+      final productId = row.read<String>('product_id');
+      final movementType = row.read<String>('movement_type');
+      final quantityType = row.read<String>('quantity_type');
+      final reason = row.read<String>('reason');
+
+      if (!productIds.contains(productId)) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el movimiento $movementId referencia un producto inexistente.',
+        );
+      }
+
+      if (!trackedProductIds.contains(productId)) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el movimiento $movementId pertenece a un producto '
+          'que no controla inventario.',
+        );
+      }
+
+      if (!_validMovementTypes.contains(movementType)) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'tipo de movimiento desconocido ($movementType).',
+        );
+      }
+
+      if (quantityType != 'integer') {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'la cantidad del movimiento $movementId '
+          'no es un entero SQLite.',
+        );
+      }
+
+      final quantity = row.read<int>('quantity_milli_units');
+
+      if (quantity <= 0) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el movimiento $movementId tiene una cantidad inválida.',
+        );
+      }
+
+      final normalizedReason = reason.trim();
+
+      if (normalizedReason.isEmpty || normalizedReason.length > 250) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el movimiento $movementId tiene un motivo inválido.',
+        );
+      }
+
+      final current = calculatedBalances[productId] ?? BigInt.zero;
+      final amount = BigInt.from(quantity);
+
+      calculatedBalances[productId] = _increasingTypes.contains(movementType)
+          ? current + amount
+          : current - amount;
+    }
+
+    final storedBalances = <String, BigInt>{};
+
+    // Validar todas las filas de saldo existentes.
+    for (final row in balanceRows) {
+      final productId = row.read<String>('product_id');
+      final quantityType = row.read<String>('quantity_type');
+
+      if (!productIds.contains(productId)) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'existe un saldo asociado a un producto inexistente '
+          '($productId).',
+        );
+      }
+
+      if (quantityType != 'integer') {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el saldo de $productId no es un entero SQLite.',
+        );
+      }
+
+      final quantity = row.read<int>('quantity_milli_units');
+
+      if (quantity < 0) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el producto $productId tiene un saldo negativo.',
+        );
+      }
+
+      final actual = BigInt.from(quantity);
+      final expected = calculatedBalances[productId] ?? BigInt.zero;
+
+      if (actual != expected) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el saldo del producto $productId no coincide con '
+          'su historial de movimientos. '
+          'Almacenado: $actual; calculado: $expected.',
+        );
+      }
+
+      storedBalances[productId] = actual;
+    }
+
+    // Todo producto que controla inventario debe tener una fila,
+    // incluso cuando su existencia sea cero.
+    for (final productId in trackedProductIds) {
+      if (!storedBalances.containsKey(productId)) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'falta el saldo de inventario del producto $productId.',
+        );
+      }
+    }
+
+    // Validar los saldos reconstruidos y sus límites.
+    for (final entry in calculatedBalances.entries) {
+      final balance = entry.value;
+
+      if (balance < BigInt.zero) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el historial deja un saldo negativo para ${entry.key}.',
+        );
+      }
+
+      if (balance > _maxSqliteInteger) {
+        throw StateError(
+          'No se puede migrar a la versión 21: '
+          'el saldo de ${entry.key} supera el límite entero de SQLite.',
+        );
+      }
+    }
   }
 
   // ==========================================================
@@ -2012,7 +2542,8 @@ END;
     await customStatement('''
       CREATE TRIGGER restore_inventory_balance
       AFTER UPDATE OF track_inventory ON products
-      WHEN NEW.track_inventory = 1
+      WHEN OLD.track_inventory = 0
+  AND NEW.track_inventory = 1
       BEGIN
         INSERT OR IGNORE INTO inventory_balances (
           product_id,
@@ -2057,8 +2588,10 @@ END;
           ABORT,
           'El motivo del movimiento es obligatorio'
         )
-        WHERE
-          length(trim(NEW.reason)) NOT BETWEEN 1 AND 250;
+       WHERE
+  length(
+    trim(NEW.reason, char(9) || char(10) || char(13) || ' ')
+  ) NOT BETWEEN 1 AND 250;
 
         SELECT RAISE(
           ABORT,
@@ -2157,35 +2690,66 @@ END;
     ''');
 
     // Actualiza el saldo en la misma operación que registra el movimiento.
+    // Actualiza el saldo en la misma operación que registra el movimiento.
+    //
+    // Primero actualiza la fila existente. Así se ejecuta el trigger
+    // BEFORE UPDATE con el saldo acumulado y el historial completo.
+    //
+    // Si no existe una fila, inserta el saldo calculado desde el historial.
+    // Esto evita el UPSERT, cuyo BEFORE INSERT podía validar incorrectamente
+    // el incremento aislado como si fuera el saldo total.
     await customStatement('''
-      CREATE TRIGGER apply_inventory_movement_to_balance
-      AFTER INSERT ON inventory_movements
-      BEGIN
-        INSERT INTO inventory_balances (
-          product_id,
-          quantity_milli_units,
-          updated_at
-        )
-        VALUES (
-          NEW.product_id,
-          CASE
-            WHEN NEW.movement_type IN (
-              'entry',
-              'positive_adjustment',
-              'customer_return'
-            )
-            THEN NEW.quantity_milli_units
-            ELSE -NEW.quantity_milli_units
-          END,
-          CAST(strftime('%s', 'now') AS INTEGER) * 1000
-        )
-        ON CONFLICT(product_id)
-        DO UPDATE SET
-          quantity_milli_units =
-            inventory_balances.quantity_milli_units
-            + excluded.quantity_milli_units,
-          updated_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000;
-      END
-    ''');
+  CREATE TRIGGER apply_inventory_movement_to_balance
+  AFTER INSERT ON inventory_movements
+  BEGIN
+    UPDATE inventory_balances
+    SET
+      quantity_milli_units =
+        quantity_milli_units +
+        CASE
+          WHEN NEW.movement_type IN (
+            'entry',
+            'positive_adjustment',
+            'customer_return'
+          )
+          THEN NEW.quantity_milli_units
+          ELSE -NEW.quantity_milli_units
+        END,
+      updated_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
+    WHERE product_id = NEW.product_id;
+
+    INSERT INTO inventory_balances (
+      product_id,
+      quantity_milli_units,
+      updated_at
+    )
+    SELECT
+      NEW.product_id,
+      COALESCE(
+        (
+          SELECT SUM(
+            CASE
+              WHEN movement_type IN (
+                'entry',
+                'positive_adjustment',
+                'customer_return'
+              )
+              THEN quantity_milli_units
+              ELSE -quantity_milli_units
+            END
+          )
+          FROM inventory_movements
+          WHERE product_id = NEW.product_id
+        ),
+        0
+      ),
+      CAST(strftime('%s', 'now') AS INTEGER) * 1000
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM inventory_balances
+      WHERE product_id = NEW.product_id
+    );
+  END
+''');
   }
 }

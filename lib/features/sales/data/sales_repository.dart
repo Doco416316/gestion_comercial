@@ -68,6 +68,24 @@ class SalesRepository {
             ]))
           .get();
 
+  Stream<List<SaleRefund>> watchRefunds(String saleId) =>
+      (_db.select(_db.saleRefunds)
+            ..where((r) => r.saleId.equals(saleId))
+            ..orderBy([
+              (r) => OrderingTerm.asc(r.refundDate),
+              (r) => OrderingTerm.asc(r.createdAt),
+            ]))
+          .watch();
+
+  Future<List<SaleRefund>> getRefunds(String saleId) =>
+      (_db.select(_db.saleRefunds)
+            ..where((r) => r.saleId.equals(saleId))
+            ..orderBy([
+              (r) => OrderingTerm.asc(r.refundDate),
+              (r) => OrderingTerm.asc(r.createdAt),
+            ]))
+          .get();
+
   // Borradores
   Future<String> createDraft({
     String? customerId,
@@ -348,11 +366,23 @@ class SalesRepository {
         customerId: sale.customerId,
       ),
     );
-    final rate = await _rateForDate(
+    // La venta conserva la tasa de su propia fecha.
+    final saleRate = await _rateForDate(
       sale.currencyCode,
       sale.saleDate,
       currency.isBase,
     );
+    final initialPaymentDate = paymentDate ?? DateTime.now();
+
+    // El pago inicial tiene su propia fecha y, por tanto, su propia tasa histórica.
+    // Si no hay pago inicial, no hace falta consultar una tasa para el pago.
+    final initialPaymentRate = payment.paidMinorUnits > 0
+        ? await _rateForDate(
+            sale.currencyCode,
+            initialPaymentDate,
+            currency.isBase,
+          )
+        : Decimal.zero;
 
     // Cada movimiento de salida actualiza el saldo mediante los triggers de inventario.
     // Si cualquier línea no tiene existencias, la transacción revierte toda la venta.
@@ -379,7 +409,7 @@ class SalesRepository {
     }
     await (_db.update(_db.sales)..where((r) => r.id.equals(saleId))).write(
       SalesCompanion(
-        exchangeRateToBaseSnapshot: Value(rate.toString()),
+        exchangeRateToBaseSnapshot: Value(saleRate.toString()),
         status: const Value('confirmed'),
         confirmedAt: Value(DateTime.now()),
       ),
@@ -399,8 +429,8 @@ class SalesRepository {
         amount: initialPaymentMinorUnits,
         currencyCode: sale.currencyCode,
         applied: payment.paidMinorUnits,
-        rate: rate,
-        date: paymentDate ?? DateTime.now(),
+        rate: initialPaymentRate,
+        date: initialPaymentDate,
         method: method,
         reference: paymentReference,
         notes: paymentNotes,
@@ -503,8 +533,13 @@ class SalesRepository {
           'Solo se pueden registrar pagos en ventas confirmadas.',
         );
       }
+      // La moneda usada para el nuevo pago debe seguir activa.
       final paymentCurrency = await _activeCurrency(code);
-      final saleCurrency = await _activeCurrency(sale.currencyCode);
+
+      // La moneda original de la venta solo se consulta para interpretar
+      // su snapshot histórico. Desactivarla no debe bloquear nuevos abonos.
+      final saleCurrency = await _currencyIncludingInactive(sale.currencyCode);
+
       final paymentRate = await _rates.getRateToBaseForDate(
         currencyCode: code,
         date: paymentDate,
@@ -549,6 +584,106 @@ class SalesRepository {
     });
   }
 
+  /// Registra una devolución total o parcial de una venta cancelada.
+  Future<String> registerRefund({
+    required String saleId,
+    required int amountMinorUnits,
+    required String currencyCode,
+    required DateTime refundDate,
+    required String refundMethod,
+    String? reference,
+    String? notes,
+  }) async {
+    final code = _currencyCode(currencyCode);
+    final method = _required(
+      refundMethod,
+      'El método de devolución es obligatorio.',
+    );
+    if (method.length > 40) {
+      throw ArgumentError(
+        'El método de devolución no puede superar los 40 caracteres.',
+      );
+    }
+    if (amountMinorUnits <= 0) {
+      throw ArgumentError(
+        'El importe de la devolución debe ser mayor que cero.',
+      );
+    }
+    _checked(BigInt.from(amountMinorUnits));
+
+    return _db.transaction(() async {
+      final sale = await findById(saleId);
+      if (sale == null) throw StateError('La venta no existe.');
+      if (sale.status != 'cancelled') {
+        throw StateError('Solo se pueden devolver ventas canceladas.');
+      }
+      final refundCurrency = await _activeCurrency(code);
+      final saleCurrency = await _currencyIncludingInactive(sale.currencyCode);
+      final refundRate = await _rates.getRateToBaseForDate(
+        currencyCode: code,
+        date: refundDate,
+      );
+      if (refundRate == null || refundRate <= Decimal.zero) {
+        throw StateError(
+          'No existe una tasa válida para la moneda de devolución en esa fecha.',
+        );
+      }
+      final saleRate = _positiveRate(sale.exchangeRateToBaseSnapshot);
+      final applied = code == sale.currencyCode
+          ? amountMinorUnits
+          : _convert(
+              amountMinorUnits,
+              refundRate,
+              saleRate,
+              refundCurrency.decimalDigits,
+              saleCurrency.decimalDigits,
+            );
+      if (applied <= 0) {
+        throw StateError(
+          'El importe convertido es demasiado pequeño para registrarse.',
+        );
+      }
+      final remaining = await _sumPayments(saleId) - await _sumRefunds(saleId);
+      if (remaining < BigInt.zero || BigInt.from(applied) > remaining) {
+        throw StateError(
+          'La devolución supera el importe recibido pendiente de devolver.',
+        );
+      }
+      final id = _uuid.v4();
+      await _db
+          .into(_db.saleRefunds)
+          .insert(
+            SaleRefundsCompanion.insert(
+              id: id,
+              saleId: saleId,
+              amountMinorUnits: amountMinorUnits,
+              currencyCode: code,
+              exchangeRateToBaseSnapshot: refundRate.toString(),
+              appliedAmountMinorUnits: applied,
+              refundDate: refundDate,
+              refundMethod: method,
+              reference: Value(_optional(reference)),
+              notes: Value(_optional(notes)),
+            ),
+          );
+      return id;
+    });
+  }
+
+  Future<int> getRefundedAmount(String saleId) async =>
+      _checked(await _sumRefunds(saleId));
+
+  /// Saldo de dinero recibido que aún no se ha devuelto, en moneda de venta.
+  Future<int> getRefundableBalance(String saleId) async {
+    final sale = await findById(saleId);
+    if (sale == null) throw StateError('La venta no existe.');
+    final balance = await _sumPayments(saleId) - await _sumRefunds(saleId);
+    if (balance < BigInt.zero) {
+      throw StateError('Las devoluciones superan los pagos recibidos.');
+    }
+    return _checked(balance);
+  }
+
   Future<int> getPaidAmount(String saleId) async =>
       _checked(await _sumPayments(saleId));
 
@@ -557,6 +692,7 @@ class SalesRepository {
     if (sale == null) {
       throw StateError('La venta no existe.');
     }
+    if (sale.status == 'cancelled') return 0;
     final balance =
         BigInt.from(sale.totalMinorUnits) - await _sumPayments(saleId);
     if (balance < BigInt.zero) {
@@ -567,12 +703,15 @@ class SalesRepository {
 
   Future<SalePaymentSummary> getPaymentSummary(String saleId) async {
     final sale = await findById(saleId);
+
     if (sale == null) {
       throw StateError('La venta no existe.');
     }
+
     return _payments.summarize(
       totalMinorUnits: sale.totalMinorUnits,
       paidMinorUnits: await getPaidAmount(saleId),
+      cancelled: sale.status == 'cancelled',
     );
   }
 
@@ -651,6 +790,22 @@ class SalesRepository {
     return row;
   }
 
+  /// Recupera los metadatos históricos de una moneda aunque esté inactiva.
+  ///
+  /// Se usa exclusivamente para interpretar ventas ya registradas; no
+  /// habilita el uso de esa moneda en nuevas operaciones de pago.
+  Future<Currency> _currencyIncludingInactive(String code) async {
+    final row = await (_db.select(
+      _db.currencies,
+    )..where((r) => r.code.equals(code))).getSingleOrNull();
+
+    if (row == null) {
+      throw StateError('La moneda histórica de la venta ya no existe.');
+    }
+
+    return row;
+  }
+
   Future<Decimal> _rateForDate(String code, DateTime date, bool isBase) async {
     if (isBase) {
       return Decimal.one;
@@ -722,6 +877,22 @@ class SalesRepository {
       total += BigInt.from(row.appliedAmountMinorUnits);
       if (total > _maxInt) {
         throw RangeError('La suma de los pagos supera el límite de SQLite.');
+      }
+    }
+    return total;
+  }
+
+  Future<BigInt> _sumRefunds(String saleId) async {
+    final rows = await (_db.select(
+      _db.saleRefunds,
+    )..where((r) => r.saleId.equals(saleId))).get();
+    var total = BigInt.zero;
+    for (final row in rows) {
+      total += BigInt.from(row.appliedAmountMinorUnits);
+      if (total > _maxInt) {
+        throw RangeError(
+          'La suma de las devoluciones supera el límite de SQLite.',
+        );
       }
     }
     return total;

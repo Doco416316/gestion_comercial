@@ -1,9 +1,86 @@
-﻿import 'dart:io';
+import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gestion_comercial/core/database/app_database.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite3;
+
+Future<(Directory, File)> createVersion20InventoryFixture({
+  required bool inconsistentBalance,
+}) async {
+  final temporaryDirectory = await Directory.systemTemp.createTemp(
+    'inventory_integrity_migration_test_',
+  );
+
+  final databaseFile = File(
+    '${temporaryDirectory.path}${Platform.pathSeparator}migration.sqlite',
+  );
+
+  final database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+  try {
+    await database.select(database.products).get();
+
+    await database.customStatement('''
+      INSERT INTO products (
+        id,
+        sku,
+        name,
+        track_inventory
+      )
+      VALUES (
+        'inventory-product',
+        'SKU-INVENTORY',
+        'Producto de prueba',
+        1
+      )
+    ''');
+
+    await database.customStatement('''
+      INSERT INTO inventory_movements (
+        id,
+        product_id,
+        movement_type,
+        quantity_milli_units,
+        reason
+      )
+      VALUES (
+        'inventory-entry',
+        'inventory-product',
+        'entry',
+        1000,
+        'Entrada inicial'
+      )
+    ''');
+
+    await database.customStatement('''
+      DROP TRIGGER IF EXISTS validate_inventory_balance_insert
+    ''');
+
+    await database.customStatement('''
+      DROP TRIGGER IF EXISTS validate_inventory_balance_update
+    ''');
+
+    await database.customStatement('''
+      DROP TRIGGER IF EXISTS prevent_inventory_balance_delete
+    ''');
+
+    if (inconsistentBalance) {
+      await database.customStatement('''
+        UPDATE inventory_balances
+        SET quantity_milli_units = 999
+        WHERE product_id = 'inventory-product'
+      ''');
+    }
+
+    await database.customStatement('PRAGMA user_version = 20');
+  } finally {
+    await database.close();
+  }
+
+  return (temporaryDirectory, databaseFile);
+}
 
 void main() {
   Future<void> verifyMigrationFrom(int oldVersion) async {
@@ -201,7 +278,7 @@ void main() {
     await verifyMigrationFrom(5);
   });
 
-  Future<void> verifyMigrationFrom7To14() async {
+  Future<void> verifyMigrationFrom7To21() async {
     const timestamp = 1735689600000;
 
     final executor = NativeDatabase.memory(
@@ -458,6 +535,7 @@ void main() {
         'sales',
         'sale_details',
         'sale_payments',
+        'sale_refunds',
       };
 
       expect(tableNames, containsAll(newTables));
@@ -491,6 +569,7 @@ void main() {
         'idx_sale_details_sale',
         'idx_sale_details_product',
         'idx_sale_payments_sale_date',
+        'idx_sale_refunds_sale_date',
       };
 
       expect(indexNames, containsAll(expectedIndexes));
@@ -504,7 +583,7 @@ void main() {
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(versionRow.read<int>('user_version'), 17);
+      expect(versionRow.read<int>('user_version'), 22);
 
       // Comprueba la integridad de las relaciones.
       final foreignKeyViolations = await database
@@ -517,7 +596,7 @@ void main() {
     }
   }
 
-  Future<void> verifyMigrationFrom9To14() async {
+  Future<void> verifyMigrationFrom9To21() async {
     const timestamp = 1735689600000;
 
     final executor = NativeDatabase.memory(
@@ -579,6 +658,30 @@ void main() {
             updated_at INTEGER NOT NULL DEFAULT 0
           )
         ''');
+
+        db.execute('''
+  CREATE TABLE inventory_balances (
+    product_id TEXT NOT NULL PRIMARY KEY,
+    quantity_milli_units INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (product_id)
+      REFERENCES products(id) ON DELETE RESTRICT
+  )
+''');
+
+        db.execute('''
+  INSERT INTO products (id, sku, name)
+  VALUES ('product-1', 'SKU-001', 'Producto histórico')
+''');
+
+        db.execute('''
+  INSERT INTO inventory_balances (
+    product_id,
+    quantity_milli_units,
+    updated_at
+  )
+  VALUES ('product-1', 0, 0)
+''');
 
         db.execute('''
           CREATE TABLE purchases (
@@ -694,11 +797,6 @@ void main() {
         db.execute('''
           INSERT INTO suppliers (id, name)
           VALUES ('supplier-1', 'Proveedor de prueba')
-        ''');
-
-        db.execute('''
-          INSERT INTO products (id, sku, name)
-          VALUES ('product-1', 'SKU-001', 'Producto histórico')
         ''');
 
         db.execute('''
@@ -934,13 +1032,13 @@ void main() {
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(versionRow.read<int>('user_version'), 17);
+      expect(versionRow.read<int>('user_version'), 22);
     } finally {
       await database.close();
     }
   }
 
-  Future<void> verifyMigrationFrom11To14() async {
+  Future<void> verifyMigrationFrom11To21() async {
     const timestamp = 1735689600000;
 
     final executor = NativeDatabase.memory(
@@ -948,216 +1046,243 @@ void main() {
         db.execute('PRAGMA foreign_keys = ON');
 
         db.execute('''
-        CREATE TABLE currencies (
-          code TEXT NOT NULL PRIMARY KEY,
-          name TEXT NOT NULL,
-          symbol TEXT NOT NULL,
-          decimal_digits INTEGER NOT NULL DEFAULT 2,
-          is_active INTEGER NOT NULL DEFAULT 1,
-          is_base INTEGER NOT NULL DEFAULT 0,
-          created_at INTEGER NOT NULL DEFAULT 0
-        )
-      ''');
+          CREATE TABLE currencies (
+            code TEXT NOT NULL PRIMARY KEY,
+            name TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            decimal_digits INTEGER NOT NULL DEFAULT 2,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            is_base INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
 
         db.execute('''
-        CREATE TABLE products (
-          id TEXT NOT NULL PRIMARY KEY,
-          sku TEXT NOT NULL UNIQUE,
-          name TEXT NOT NULL,
-          description TEXT,
-          category TEXT,
-          unit TEXT NOT NULL DEFAULT 'unidad',
-          track_inventory INTEGER NOT NULL DEFAULT 1,
-          is_active INTEGER NOT NULL DEFAULT 1,
-          created_at INTEGER NOT NULL DEFAULT 0,
-          updated_at INTEGER NOT NULL DEFAULT 0
-        )
-      ''');
+          CREATE TABLE products (
+            id TEXT NOT NULL PRIMARY KEY,
+            sku TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            description TEXT,
+            category TEXT,
+            unit TEXT NOT NULL DEFAULT 'unidad',
+            track_inventory INTEGER NOT NULL DEFAULT 1,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
+
+        // La tabla de saldos ya existe en la versión 11.
+        db.execute('''
+          CREATE TABLE inventory_balances (
+            product_id TEXT NOT NULL PRIMARY KEY,
+            quantity_milli_units INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (product_id)
+              REFERENCES products(id) ON DELETE RESTRICT
+          )
+        ''');
 
         db.execute('''
-        CREATE TABLE suppliers (
-          id TEXT NOT NULL PRIMARY KEY,
-          name TEXT NOT NULL,
-          tax_id TEXT,
-          phone TEXT,
-          email TEXT,
-          address TEXT,
-          notes TEXT,
-          is_active INTEGER NOT NULL DEFAULT 1,
-          created_at INTEGER NOT NULL DEFAULT 0,
-          updated_at INTEGER NOT NULL DEFAULT 0
-        )
-      ''');
+          CREATE TABLE suppliers (
+            id TEXT NOT NULL PRIMARY KEY,
+            name TEXT NOT NULL,
+            tax_id TEXT,
+            phone TEXT,
+            email TEXT,
+            address TEXT,
+            notes TEXT,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
 
         db.execute('''
-        CREATE TABLE exchange_rates (
-          id TEXT NOT NULL PRIMARY KEY,
-          currency_code TEXT NOT NULL,
-          rate_to_base TEXT NOT NULL,
-          effective_at INTEGER NOT NULL,
-          created_by_user_id TEXT,
-          created_at INTEGER NOT NULL DEFAULT 0,
-          FOREIGN KEY (currency_code)
-            REFERENCES currencies(code)
-        )
-      ''');
+          CREATE TABLE exchange_rates (
+            id TEXT NOT NULL PRIMARY KEY,
+            currency_code TEXT NOT NULL,
+            rate_to_base TEXT NOT NULL,
+            effective_at INTEGER NOT NULL,
+            created_by_user_id TEXT,
+            created_at INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (currency_code)
+              REFERENCES currencies(code)
+          )
+        ''');
 
         db.execute('''
-        CREATE TABLE purchases (
-          id TEXT NOT NULL PRIMARY KEY,
-          supplier_id TEXT NOT NULL,
-          document_number TEXT,
-          purchase_date INTEGER NOT NULL,
-          currency_code TEXT NOT NULL,
-          exchange_rate_to_base_snapshot TEXT NOT NULL,
-          subtotal_minor_units INTEGER NOT NULL,
-          discount_minor_units INTEGER NOT NULL DEFAULT 0,
-          tax_minor_units INTEGER NOT NULL DEFAULT 0,
-          total_minor_units INTEGER NOT NULL,
-          notes TEXT,
-          status TEXT NOT NULL DEFAULT 'draft',
-          confirmed_at INTEGER,
-          cancelled_at INTEGER,
-          cancellation_reason TEXT,
-          created_at INTEGER NOT NULL DEFAULT 0,
-          FOREIGN KEY (supplier_id)
-            REFERENCES suppliers(id) ON DELETE RESTRICT,
-          FOREIGN KEY (currency_code)
-            REFERENCES currencies(code)
-        )
-      ''');
+          CREATE TABLE purchases (
+            id TEXT NOT NULL PRIMARY KEY,
+            supplier_id TEXT NOT NULL,
+            document_number TEXT,
+            purchase_date INTEGER NOT NULL,
+            currency_code TEXT NOT NULL,
+            exchange_rate_to_base_snapshot TEXT NOT NULL,
+            subtotal_minor_units INTEGER NOT NULL,
+            discount_minor_units INTEGER NOT NULL DEFAULT 0,
+            tax_minor_units INTEGER NOT NULL DEFAULT 0,
+            total_minor_units INTEGER NOT NULL,
+            notes TEXT,
+            status TEXT NOT NULL DEFAULT 'draft',
+            confirmed_at INTEGER,
+            cancelled_at INTEGER,
+            cancellation_reason TEXT,
+            created_at INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (supplier_id)
+              REFERENCES suppliers(id) ON DELETE RESTRICT,
+            FOREIGN KEY (currency_code)
+              REFERENCES currencies(code)
+          )
+        ''');
 
         db.execute('''
-        CREATE TABLE purchase_details (
-          id TEXT NOT NULL PRIMARY KEY,
-          purchase_id TEXT NOT NULL,
-          product_id TEXT NOT NULL,
-          sku_snapshot TEXT NOT NULL,
-          product_name_snapshot TEXT NOT NULL,
-          unit_snapshot TEXT NOT NULL,
-          quantity_milli_units INTEGER NOT NULL,
-          unit_cost_minor_units INTEGER NOT NULL,
-          discount_minor_units INTEGER NOT NULL DEFAULT 0,
-          discount_type TEXT NOT NULL DEFAULT 'fixed',
-          discount_rate TEXT,
-          tax_minor_units INTEGER NOT NULL DEFAULT 0,
-          tax_type TEXT NOT NULL DEFAULT 'fixed',
-          tax_rate TEXT,
-          total_minor_units INTEGER NOT NULL,
-          FOREIGN KEY (purchase_id)
-            REFERENCES purchases(id) ON DELETE RESTRICT,
-          FOREIGN KEY (product_id)
-            REFERENCES products(id) ON DELETE RESTRICT
-        )
-      ''');
+          CREATE TABLE purchase_details (
+            id TEXT NOT NULL PRIMARY KEY,
+            purchase_id TEXT NOT NULL,
+            product_id TEXT NOT NULL,
+            sku_snapshot TEXT NOT NULL,
+            product_name_snapshot TEXT NOT NULL,
+            unit_snapshot TEXT NOT NULL,
+            quantity_milli_units INTEGER NOT NULL,
+            unit_cost_minor_units INTEGER NOT NULL,
+            discount_minor_units INTEGER NOT NULL DEFAULT 0,
+            discount_type TEXT NOT NULL DEFAULT 'fixed',
+            discount_rate TEXT,
+            tax_minor_units INTEGER NOT NULL DEFAULT 0,
+            tax_type TEXT NOT NULL DEFAULT 'fixed',
+            tax_rate TEXT,
+            total_minor_units INTEGER NOT NULL,
+            FOREIGN KEY (purchase_id)
+              REFERENCES purchases(id) ON DELETE RESTRICT,
+            FOREIGN KEY (product_id)
+              REFERENCES products(id) ON DELETE RESTRICT
+          )
+        ''');
 
         db.execute('''
-        CREATE TABLE inventory_movements (
-          id TEXT NOT NULL PRIMARY KEY,
-          product_id TEXT NOT NULL,
-          movement_type TEXT NOT NULL,
-          quantity_milli_units INTEGER NOT NULL,
-          reason TEXT NOT NULL,
-          reference TEXT,
-          correction_of_id TEXT,
-          created_at INTEGER NOT NULL DEFAULT 0,
-          FOREIGN KEY (product_id)
-            REFERENCES products(id) ON DELETE RESTRICT,
-          FOREIGN KEY (correction_of_id)
-            REFERENCES inventory_movements(id) ON DELETE RESTRICT
-        )
-      ''');
+          CREATE TABLE inventory_movements (
+            id TEXT NOT NULL PRIMARY KEY,
+            product_id TEXT NOT NULL,
+            movement_type TEXT NOT NULL,
+            quantity_milli_units INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            reference TEXT,
+            correction_of_id TEXT,
+            created_at INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (product_id)
+              REFERENCES products(id) ON DELETE RESTRICT,
+            FOREIGN KEY (correction_of_id)
+              REFERENCES inventory_movements(id) ON DELETE RESTRICT
+          )
+        ''');
 
         db.execute('''
-        CREATE TABLE purchase_receipts (
-          id TEXT NOT NULL PRIMARY KEY,
-          purchase_id TEXT NOT NULL
-            REFERENCES purchases(id) ON DELETE RESTRICT,
-          received_at INTEGER NOT NULL,
-          reference TEXT,
-          notes TEXT,
-          created_at INTEGER NOT NULL DEFAULT 0
-        )
-      ''');
+          CREATE TABLE purchase_receipts (
+            id TEXT NOT NULL PRIMARY KEY,
+            purchase_id TEXT NOT NULL
+              REFERENCES purchases(id) ON DELETE RESTRICT,
+            received_at INTEGER NOT NULL,
+            reference TEXT,
+            notes TEXT,
+            created_at INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
 
         db.execute('''
-        CREATE TABLE purchase_receipt_details (
-          id TEXT NOT NULL PRIMARY KEY,
-          receipt_id TEXT NOT NULL
-            REFERENCES purchase_receipts(id) ON DELETE RESTRICT,
-          purchase_detail_id TEXT NOT NULL
-            REFERENCES purchase_details(id) ON DELETE RESTRICT,
-          quantity_milli_units INTEGER NOT NULL,
-          inventory_movement_id TEXT
-            REFERENCES inventory_movements(id) ON DELETE RESTRICT
-        )
-      ''');
+          CREATE TABLE purchase_receipt_details (
+            id TEXT NOT NULL PRIMARY KEY,
+            receipt_id TEXT NOT NULL
+              REFERENCES purchase_receipts(id) ON DELETE RESTRICT,
+            purchase_detail_id TEXT NOT NULL
+              REFERENCES purchase_details(id) ON DELETE RESTRICT,
+            quantity_milli_units INTEGER NOT NULL,
+            inventory_movement_id TEXT
+              REFERENCES inventory_movements(id) ON DELETE RESTRICT
+          )
+        ''');
 
         db.execute('''
-        CREATE TABLE supplier_payments (
-          id TEXT NOT NULL PRIMARY KEY,
-          purchase_id TEXT NOT NULL
-            REFERENCES purchases(id) ON DELETE RESTRICT,
-          amount_minor_units INTEGER NOT NULL,
-          currency_code TEXT NOT NULL
-            REFERENCES currencies(code),
-          exchange_rate_to_base_snapshot TEXT NOT NULL,
-          applied_amount_minor_units INTEGER NOT NULL,
-          payment_date INTEGER NOT NULL,
-          payment_method TEXT NOT NULL,
-          reference TEXT,
-          notes TEXT,
-          created_at INTEGER NOT NULL DEFAULT 0
-        )
-      ''');
+          CREATE TABLE supplier_payments (
+            id TEXT NOT NULL PRIMARY KEY,
+            purchase_id TEXT NOT NULL
+              REFERENCES purchases(id) ON DELETE RESTRICT,
+            amount_minor_units INTEGER NOT NULL,
+            currency_code TEXT NOT NULL
+              REFERENCES currencies(code),
+            exchange_rate_to_base_snapshot TEXT NOT NULL,
+            applied_amount_minor_units INTEGER NOT NULL,
+            payment_date INTEGER NOT NULL,
+            payment_method TEXT NOT NULL,
+            reference TEXT,
+            notes TEXT,
+            created_at INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
 
         db.execute('''
-        INSERT INTO currencies (
-          code, name, symbol, decimal_digits, is_active, is_base
-        )
-        VALUES ('CUP', 'Peso cubano', 'CUP', 2, 1, 1)
-      ''');
+          INSERT INTO currencies (
+            code,
+            name,
+            symbol,
+            decimal_digits,
+            is_active,
+            is_base
+          )
+          VALUES ('CUP', 'Peso cubano', 'CUP', 2, 1, 1)
+        ''');
 
         db.execute('''
-        INSERT INTO suppliers (id, name)
-        VALUES ('supplier-1', 'Proveedor histórico')
-      ''');
+          INSERT INTO suppliers (id, name)
+          VALUES ('supplier-1', 'Proveedor histórico')
+        ''');
 
         db.execute('''
-        INSERT INTO products (id, sku, name)
-        VALUES ('product-1', 'SKU-001', 'Producto histórico')
-      ''');
+          INSERT INTO products (id, sku, name)
+          VALUES ('product-1', 'SKU-001', 'Producto histórico')
+        ''');
+
+        // El producto ya existe y controla inventario.
+        // Su saldo histórico inicial es cero.
+        db.execute('''
+          INSERT INTO inventory_balances (
+            product_id,
+            quantity_milli_units,
+            updated_at
+          )
+          VALUES ('product-1', 0, 0)
+        ''');
 
         db.execute('''
-        INSERT INTO purchases (
-          id,
-          supplier_id,
-          purchase_date,
-          currency_code,
-          exchange_rate_to_base_snapshot,
-          subtotal_minor_units,
-          discount_minor_units,
-          tax_minor_units,
-          total_minor_units,
-          status,
-          confirmed_at,
-          created_at
-        )
-        VALUES (
-          'purchase-1',
-          'supplier-1',
-          $timestamp,
-          'CUP',
-          '1',
-          10000,
-          0,
-          0,
-          10000,
-          'confirmed',
-          $timestamp,
-          $timestamp
-        )
-      ''');
+          INSERT INTO purchases (
+            id,
+            supplier_id,
+            purchase_date,
+            currency_code,
+            exchange_rate_to_base_snapshot,
+            subtotal_minor_units,
+            discount_minor_units,
+            tax_minor_units,
+            total_minor_units,
+            status,
+            confirmed_at,
+            created_at
+          )
+          VALUES (
+            'purchase-1',
+            'supplier-1',
+            $timestamp,
+            'CUP',
+            '1',
+            10000,
+            0,
+            0,
+            10000,
+            'confirmed',
+            $timestamp,
+            $timestamp
+          )
+        ''');
 
         db.execute('PRAGMA user_version = 11');
       },
@@ -1168,59 +1293,26 @@ void main() {
     try {
       // Fuerza la apertura y migración.
       final customersTable = await database.customSelect('''
-      SELECT name
-      FROM sqlite_master
-      WHERE type = 'table'
-        AND name = 'customers'
-    ''').get();
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'table'
+          AND name = 'customers'
+      ''').get();
 
       expect(customersTable, hasLength(1));
 
       // Comprueba que el índice único existe.
       final indexes = await database.customSelect('''
-      SELECT name
-      FROM sqlite_master
-      WHERE type = 'index'
-        AND name = 'unique_customer_document'
-    ''').get();
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'index'
+          AND name = 'unique_customer_document'
+      ''').get();
 
       expect(indexes, hasLength(1));
 
       // Cliente individual válido.
       await database.customStatement('''
-      INSERT INTO customers (
-        id,
-        customer_type,
-        name,
-        document_type,
-        document_number
-      )
-      VALUES (
-        'customer-1',
-        'individual',
-        'Cliente individual',
-        'CI',
-        '123456'
-      )
-    ''');
-
-      // Empresa válida sin documento.
-      await database.customStatement('''
-      INSERT INTO customers (
-        id,
-        customer_type,
-        name
-      )
-      VALUES (
-        'customer-2',
-        'business',
-        'Empresa de prueba'
-      )
-    ''');
-
-      // No debe aceptar documentos duplicados.
-      await expectLater(
-        database.customStatement('''
         INSERT INTO customers (
           id,
           customer_type,
@@ -1229,85 +1321,118 @@ void main() {
           document_number
         )
         VALUES (
-          'customer-3',
+          'customer-1',
           'individual',
-          'Otro cliente',
+          'Cliente individual',
           'CI',
           '123456'
         )
-      '''),
+      ''');
+
+      // Empresa válida sin documento.
+      await database.customStatement('''
+        INSERT INTO customers (
+          id,
+          customer_type,
+          name
+        )
+        VALUES (
+          'customer-2',
+          'business',
+          'Empresa de prueba'
+        )
+      ''');
+
+      // No debe aceptar documentos duplicados.
+      await expectLater(
+        database.customStatement('''
+          INSERT INTO customers (
+            id,
+            customer_type,
+            name,
+            document_type,
+            document_number
+          )
+          VALUES (
+            'customer-3',
+            'individual',
+            'Otro cliente',
+            'CI',
+            '123456'
+          )
+        '''),
         throwsA(anything),
       );
 
       // No debe aceptar tipos desconocidos.
       await expectLater(
         database.customStatement('''
-        INSERT INTO customers (
-          id,
-          customer_type,
-          name
-        )
-        VALUES (
-          'customer-invalid-type',
-          'unknown',
-          'Cliente inválido'
-        )
-      '''),
+          INSERT INTO customers (
+            id,
+            customer_type,
+            name
+          )
+          VALUES (
+            'customer-invalid-type',
+            'unknown',
+            'Cliente inválido'
+          )
+        '''),
         throwsA(anything),
       );
 
       // No debe aceptar nombres vacíos.
       await expectLater(
         database.customStatement('''
-        INSERT INTO customers (
-          id,
-          customer_type,
-          name
-        )
-        VALUES (
-          'customer-invalid-name',
-          'individual',
-          '   '
-        )
-      '''),
+          INSERT INTO customers (
+            id,
+            customer_type,
+            name
+          )
+          VALUES (
+            'customer-invalid-name',
+            'individual',
+            '   '
+          )
+        '''),
         throwsA(anything),
       );
 
       // Tipo y número de documento deben proporcionarse juntos.
       await expectLater(
         database.customStatement('''
-        INSERT INTO customers (
-          id,
-          customer_type,
-          name,
-          document_type
-        )
-        VALUES (
-          'customer-invalid-document',
-          'individual',
-          'Cliente inválido',
-          'CI'
-        )
-      '''),
+          INSERT INTO customers (
+            id,
+            customer_type,
+            name,
+            document_type
+          )
+          VALUES (
+            'customer-invalid-document',
+            'individual',
+            'Cliente inválido',
+            'CI'
+          )
+        '''),
         throwsA(anything),
       );
 
       // La protección también debe actuar al actualizar.
       await expectLater(
         database.customStatement('''
-        UPDATE customers
-        SET customer_type = 'unknown'
-        WHERE id = 'customer-1'
-      '''),
+          UPDATE customers
+          SET customer_type = 'unknown'
+          WHERE id = 'customer-1'
+        '''),
         throwsA(anything),
       );
 
       // Los dos clientes válidos deben conservarse.
       final customers = await database.customSelect('''
-      SELECT id, customer_type, name
-      FROM customers
-      ORDER BY id
-    ''').get();
+        SELECT id, customer_type, name
+        FROM customers
+        ORDER BY id
+      ''').get();
 
       expect(customers, hasLength(2));
       expect(customers.first.read<String>('id'), 'customer-1');
@@ -1500,17 +1625,17 @@ void main() {
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(versionRow.read<int>('user_version'), 17);
+      expect(versionRow.read<int>('user_version'), 22);
     } finally {
       await database.close();
     }
   }
 
-  test('migra correctamente de version 7 a 16', verifyMigrationFrom7To14);
+  test('migra correctamente de version 7 a 21', verifyMigrationFrom7To21);
 
-  test('migra correctamente de version 9 a 16', verifyMigrationFrom9To14);
+  test('migra correctamente de version 9 a 21', verifyMigrationFrom9To21);
 
-  test('migra correctamente de version 11 a 16', verifyMigrationFrom11To14);
+  test('migra correctamente de version 11 a 21', verifyMigrationFrom11To21);
 
   test('crea la estructura de ventas en una base de datos nueva', () async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());
@@ -1527,7 +1652,7 @@ void main() {
 
       expect(
         tableNames,
-        containsAll({'sales', 'sale_details', 'sale_payments'}),
+        containsAll({'sales', 'sale_details', 'sale_payments', 'sale_refunds'}),
       );
 
       final saleColumns = await database
@@ -1591,7 +1716,7 @@ void main() {
       final versionRow = await database
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(versionRow.read<int>('user_version'), 17);
+      expect(versionRow.read<int>('user_version'), 22);
 
       final salesTriggers = await database.customSelect('''
         SELECT name FROM sqlite_master
@@ -1610,6 +1735,46 @@ void main() {
       ''').get();
       expect(salesTriggers, hasLength(10));
 
+      final refundColumns = await database
+          .customSelect('PRAGMA table_info(sale_refunds)')
+          .get();
+      final refundColumnNames = refundColumns
+          .map((row) => row.read<String>('name'))
+          .toSet();
+      expect(
+        refundColumnNames,
+        containsAll({
+          'id',
+          'sale_id',
+          'amount_minor_units',
+          'currency_code',
+          'exchange_rate_to_base_snapshot',
+          'applied_amount_minor_units',
+          'refund_date',
+          'refund_method',
+          'reference',
+          'notes',
+          'created_at',
+        }),
+      );
+
+      final refundTriggers = await database.customSelect('''
+        SELECT name FROM sqlite_master
+        WHERE type = 'trigger' AND name IN (
+          'validate_sale_refund_insert',
+          'prevent_sale_refund_update',
+          'prevent_sale_refund_delete'
+        )
+      ''').get();
+      expect(refundTriggers, hasLength(3));
+
+      final refundIndex = await database.customSelect('''
+        SELECT name FROM sqlite_master
+        WHERE type = 'index'
+          AND name = 'idx_sale_refunds_sale_date'
+      ''').get();
+      expect(refundIndex, hasLength(1));
+
       final foreignKeyViolations = await database
           .customSelect('PRAGMA foreign_key_check')
           .get();
@@ -1618,7 +1783,7 @@ void main() {
       await database.close();
     }
   });
-  test('migra ventas confirmadas de la versión 16 a la 17', () async {
+  test('migra ventas confirmadas de la versión 16 a la 21', () async {
     final temporaryDirectory = await Directory.systemTemp.createTemp(
       'sales_migration_test_',
     );
@@ -1700,14 +1865,14 @@ void main() {
 
       await database.close();
 
-      // Reabre el archivo: Drift debe ejecutar la migración 16 -> 17.
+      // Reabre el archivo: Drift debe ejecutar las migraciones pendientes hasta la versión 20.
       database = AppDatabase.forTesting(NativeDatabase(databaseFile));
 
       final versionRow = await database
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(versionRow.read<int>('user_version'), 17);
+      expect(versionRow.read<int>('user_version'), 22);
 
       // Comprueba que la venta y el pago históricos siguen intactos.
       final sale = await (database.select(
@@ -1814,4 +1979,682 @@ void main() {
       await temporaryDirectory.delete(recursive: true);
     }
   });
+
+  test('instala las protecciones pendientes al migrar de 17 a 21', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'receipt_inventory_link_migration_test_',
+    );
+    final databaseFile = File(
+      '${temporaryDirectory.path}${Platform.pathSeparator}migration.sqlite',
+    );
+
+    var database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+    try {
+      await database.customStatement('''
+        DROP TRIGGER IF EXISTS
+        validate_purchase_receipt_detail_inventory_link
+      ''');
+
+      await database.customStatement('PRAGMA user_version = 17');
+      await database.close();
+
+      database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+      final versionRow = await database
+          .customSelect('PRAGMA user_version')
+          .getSingle();
+
+      expect(versionRow.read<int>('user_version'), 22);
+
+      final trigger = await database.customSelect('''
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'trigger'
+          AND name = 'validate_purchase_receipt_detail_inventory_link'
+      ''').get();
+
+      expect(trigger, hasLength(1));
+      expect(
+        trigger.single.read<String>('name'),
+        'validate_purchase_receipt_detail_inventory_link',
+      );
+    } finally {
+      await database.close();
+      await temporaryDirectory.delete(recursive: true);
+    }
+  });
+
+  test(
+    'protege unidad y control de inventario al migrar de version 18 a 21',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'product_inventory_configuration_migration_test_',
+      );
+      final databaseFile = File(
+        '${temporaryDirectory.path}${Platform.pathSeparator}migration.sqlite',
+      );
+
+      var database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+      try {
+        // Fuerza la creación del esquema y prepara datos equivalentes
+        // a una base que ya tenía productos antes de la versión 19.
+        await database.select(database.products).get();
+
+        await database.customStatement('''
+        INSERT INTO products (id, sku, name, unit, track_inventory)
+        VALUES
+          ('tracked-history', 'SKU-HISTORY', 'Con movimientos', 'unidad', 1),
+          ('tracked-zero', 'SKU-ZERO', 'Saldo cero', 'unidad', 1),
+          ('tracked-balance', 'SKU-BALANCE', 'Saldo distinto de cero', 'unidad', 1),
+          ('no-history', 'SKU-NEW', 'Sin historial', 'unidad', 0)
+      ''');
+
+        await database.customStatement('''
+        INSERT INTO inventory_movements (
+          id,
+          product_id,
+          movement_type,
+          quantity_milli_units,
+          reason
+        )
+        VALUES
+          (
+            'movement-history',
+            'tracked-history',
+            'entry',
+            1000,
+            'Entrada histórica'
+          ),
+          (
+            'movement-balance',
+            'tracked-balance',
+            'entry',
+            500,
+            'Entrada histórica'
+          )
+      ''');
+
+        // Simula la base de datos de la versión 18, que aún no tenía
+        // el trigger de protección de configuración del producto.
+        await database.customStatement('''
+        DROP TRIGGER IF EXISTS
+        prevent_product_inventory_configuration_change
+      ''');
+
+        await database.customStatement('PRAGMA user_version = 18');
+        await database.close();
+
+        // La reapertura debe instalar las protecciones pendientes.
+        database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+        final version = await database
+            .customSelect('PRAGMA user_version')
+            .getSingle();
+
+        expect(version.read<int>('user_version'), 22);
+
+        final trigger = await database.customSelect('''
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'trigger'
+          AND name = 'prevent_product_inventory_configuration_change'
+      ''').get();
+
+        expect(trigger, hasLength(1));
+
+        // Un movimiento histórico bloquea el cambio de unidad.
+        await expectLater(
+          database.customStatement('''
+          UPDATE products
+          SET unit = 'kg'
+          WHERE id = 'tracked-history'
+        '''),
+          throwsA(anything),
+        );
+
+        // También bloquea activar o desactivar el control de inventario.
+        await expectLater(
+          database.customStatement('''
+          UPDATE products
+          SET track_inventory = 0
+          WHERE id = 'tracked-history'
+        '''),
+          throwsA(anything),
+        );
+
+        // Y bloquea cambios simultáneos de ambos campos.
+        await expectLater(
+          database.customStatement('''
+          UPDATE products
+          SET unit = 'kg', track_inventory = 0
+          WHERE id = 'tracked-history'
+        '''),
+          throwsA(anything),
+        );
+
+        // El saldo distinto de cero también protege el producto.
+        await expectLater(
+          database.customStatement('''
+          UPDATE products
+          SET unit = 'kg'
+          WHERE id = 'tracked-balance'
+        '''),
+          throwsA(anything),
+        );
+
+        // Los cambios descriptivos siguen permitidos con historial.
+        await database.customStatement('''
+        UPDATE products
+        SET name = 'Nombre actualizado'
+        WHERE id = 'tracked-history'
+      ''');
+
+        final updatedName = await database.customSelect('''
+        SELECT name
+        FROM products
+        WHERE id = 'tracked-history'
+      ''').getSingle();
+
+        expect(updatedName.read<String>('name'), 'Nombre actualizado');
+
+        // Una fila de saldo inicial en cero no cuenta como actividad.
+        await database.customStatement('''
+        UPDATE products
+        SET unit = 'caja'
+        WHERE id = 'tracked-zero'
+      ''');
+
+        await database.customStatement('''
+        UPDATE products
+        SET track_inventory = 0
+        WHERE id = 'tracked-zero'
+      ''');
+
+        // Un cambio que no modifica realmente los valores también se permite.
+        await database.customStatement('''
+        UPDATE products
+        SET unit = 'unidad'
+        WHERE id = 'tracked-history'
+      ''');
+
+        // Un producto sin historial puede activar el control de inventario.
+        await database.customStatement('''
+        UPDATE products
+        SET track_inventory = 1
+        WHERE id = 'no-history'
+      ''');
+
+        final initializedBalance = await database.customSelect('''
+        SELECT quantity_milli_units
+        FROM inventory_balances
+        WHERE product_id = 'no-history'
+      ''').getSingle();
+
+        expect(initializedBalance.read<int>('quantity_milli_units'), 0);
+
+        // Los saldos deben corresponder con los movimientos históricos.
+        final balances = await database.customSelect('''
+        SELECT
+          b.product_id,
+          b.quantity_milli_units
+        FROM inventory_balances b
+        ORDER BY b.product_id
+      ''').get();
+
+        final balanceByProduct = {
+          for (final row in balances)
+            row.read<String>('product_id'): row.read<int>(
+              'quantity_milli_units',
+            ),
+        };
+
+        expect(balanceByProduct['tracked-history'], 1000);
+        expect(balanceByProduct['tracked-balance'], 500);
+        expect(balanceByProduct['no-history'], 0);
+
+        final foreignKeyViolations = await database
+            .customSelect('PRAGMA foreign_key_check')
+            .get();
+
+        expect(foreignKeyViolations, isEmpty);
+      } finally {
+        await database.close();
+        await temporaryDirectory.delete(recursive: true);
+      }
+    },
+  );
+
+  test('migra el historial de devoluciones de la versión 19 a la 21', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'sale_refunds_migration_test_',
+    );
+    final databaseFile = File(
+      '${temporaryDirectory.path}${Platform.pathSeparator}migration.sqlite',
+    );
+
+    var database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+    try {
+      // Prepara una venta confirmada y un pago que representan el historial
+      // financiero existente en una base de datos de versión 19.
+      await database.customStatement('''
+        INSERT INTO currencies (code, name, symbol, is_base, is_active)
+        VALUES ('CUP', 'Peso cubano', 'CUP', 1, 1)
+      ''');
+
+      await database.customStatement('''
+        INSERT INTO sales (
+          id, sale_date, currency_code, exchange_rate_to_base_snapshot,
+          subtotal_minor_units, total_minor_units, payment_type,
+          status, confirmed_at
+        )
+        VALUES (
+          'sale-v19', 1768000000000, 'CUP', '1',
+          10000, 10000, 'cash', 'confirmed', 1768000000000
+        )
+      ''');
+
+      await database.customStatement('''
+        INSERT INTO sale_payments (
+          id, sale_id, amount_minor_units, currency_code,
+          exchange_rate_to_base_snapshot, applied_amount_minor_units,
+          payment_date, payment_method
+        )
+        VALUES (
+          'payment-v19', 'sale-v19', 3000, 'CUP',
+          '1', 3000, 1768000000000, 'cash'
+        )
+      ''');
+
+      // Simula exactamente los elementos que aún no existían en v19.
+      await database.customStatement(
+        'DROP TRIGGER IF EXISTS validate_sale_refund_insert',
+      );
+      await database.customStatement(
+        'DROP TRIGGER IF EXISTS prevent_sale_refund_update',
+      );
+      await database.customStatement(
+        'DROP TRIGGER IF EXISTS prevent_sale_refund_delete',
+      );
+      await database.customStatement(
+        'DROP INDEX IF EXISTS idx_sale_refunds_sale_date',
+      );
+      await database.customStatement('DROP TABLE IF EXISTS sale_refunds');
+      await database.customStatement(
+        'DROP TRIGGER IF EXISTS prevent_base_currency_change_after_history',
+      );
+      await database.customStatement('PRAGMA user_version = 19');
+      await database.close();
+
+      // Al reabrir, Drift debe ejecutar únicamente la migración 19 -> 20.
+      database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+      final version = await database
+          .customSelect('PRAGMA user_version')
+          .getSingle();
+      expect(version.read<int>('user_version'), 22);
+
+      final sale = await (database.select(
+        database.sales,
+      )..where((row) => row.id.equals('sale-v19'))).getSingle();
+      expect(sale.totalMinorUnits, 10000);
+      expect(sale.status, 'confirmed');
+
+      final payment = await (database.select(
+        database.salePayments,
+      )..where((row) => row.id.equals('payment-v19'))).getSingle();
+      expect(payment.amountMinorUnits, 3000);
+      expect(payment.appliedAmountMinorUnits, 3000);
+
+      // La tabla y el índice nuevos deben existir tras la migración.
+      final refundTable = await database.customSelect('''
+        SELECT name FROM sqlite_master
+        WHERE type = 'table' AND name = 'sale_refunds'
+      ''').get();
+      expect(refundTable, hasLength(1));
+
+      final refundIndex = await database.customSelect('''
+        SELECT name FROM sqlite_master
+        WHERE type = 'index' AND name = 'idx_sale_refunds_sale_date'
+      ''').get();
+      expect(refundIndex, hasLength(1));
+
+      // La migración debe instalar los tres triggers de integridad.
+      final refundTriggers = await database.customSelect('''
+        SELECT name FROM sqlite_master
+        WHERE type = 'trigger' AND name IN (
+          'validate_sale_refund_insert',
+          'prevent_sale_refund_update',
+          'prevent_sale_refund_delete'
+        )
+      ''').get();
+      expect(refundTriggers, hasLength(3));
+
+      // Una devolución válida solo puede registrarse después de cancelar.
+      await database.customStatement('''
+        UPDATE sales
+        SET status = 'cancelled',
+            cancelled_at = 1768086400000,
+            cancellation_reason = 'Cancelación para probar devolución'
+        WHERE id = 'sale-v19'
+      ''');
+
+      await database.customStatement('''
+        INSERT INTO sale_refunds (
+          id, sale_id, amount_minor_units, currency_code,
+          exchange_rate_to_base_snapshot, applied_amount_minor_units,
+          refund_date, refund_method
+        )
+        VALUES (
+          'refund-v20', 'sale-v19', 1000, 'CUP',
+          '1', 1000, 1768172800000, 'cash'
+        )
+      ''');
+
+      // El registro de devolución es inmutable.
+      await expectLater(
+        database.customStatement('''
+          UPDATE sale_refunds
+          SET amount_minor_units = 2000
+          WHERE id = 'refund-v20'
+        '''),
+        throwsA(anything),
+      );
+
+      await expectLater(
+        database.customStatement('''
+          DELETE FROM sale_refunds WHERE id = 'refund-v20'
+        '''),
+        throwsA(anything),
+      );
+
+      final refunds = await database.select(database.saleRefunds).get();
+      expect(refunds, hasLength(1));
+      expect(refunds.single.amountMinorUnits, 1000);
+
+      final foreignKeyViolations = await database
+          .customSelect('PRAGMA foreign_key_check')
+          .get();
+      expect(foreignKeyViolations, isEmpty);
+    } finally {
+      await database.close();
+      await temporaryDirectory.delete(recursive: true);
+    }
+  });
+
+  test(
+    'migra de version 20 a 22 e instala las protecciones de saldos',
+    () async {
+      final (temporaryDirectory, databaseFile) =
+          await createVersion20InventoryFixture(inconsistentBalance: false);
+
+      final database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+      try {
+        // Al acceder a la base se ejecuta la migración.
+        await database.select(database.products).get();
+
+        final version = await database
+            .customSelect('PRAGMA user_version')
+            .getSingle();
+
+        expect(version.read<int>('user_version'), 22);
+
+        // El saldo histórico debe conservarse.
+        final balance = await database.customSelect('''
+        SELECT quantity_milli_units
+        FROM inventory_balances
+        WHERE product_id = 'inventory-product'
+      ''').getSingle();
+
+        expect(balance.read<int>('quantity_milli_units'), 1000);
+
+        // El movimiento histórico debe conservarse.
+        final movementCount = await database.customSelect('''
+        SELECT COUNT(*) AS total
+        FROM inventory_movements
+        WHERE product_id = 'inventory-product'
+      ''').getSingle();
+
+        expect(movementCount.read<int>('total'), 1);
+
+        // Deben existir exactamente los tres triggers nuevos.
+        final triggers = await database.customSelect('''
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'trigger'
+          AND name IN (
+            'validate_inventory_balance_insert',
+            'validate_inventory_balance_update',
+            'prevent_inventory_balance_delete'
+          )
+      ''').get();
+
+        expect(triggers.map((row) => row.read<String>('name')).toSet(), {
+          'validate_inventory_balance_insert',
+          'validate_inventory_balance_update',
+          'prevent_inventory_balance_delete',
+        });
+
+        // Producto sin control de inventario:
+        // permite comprobar INSERT sin chocar con el saldo automático.
+        await database.customStatement('''
+        INSERT INTO products (
+          id,
+          sku,
+          name,
+          track_inventory
+        )
+        VALUES (
+          'no-inventory-product',
+          'SKU-NO-INVENTORY',
+          'Producto sin inventario',
+          0
+        )
+      ''');
+
+        // INSERT: no permite crear un saldo que no coincide
+        // con el historial de movimientos.
+        await expectLater(
+          database.customStatement('''
+          INSERT INTO inventory_balances (
+            product_id,
+            quantity_milli_units
+          )
+          VALUES (
+            'no-inventory-product',
+            1
+          )
+        '''),
+          throwsA(anything),
+        );
+
+        // UPDATE: no permite modificar directamente el saldo.
+        await expectLater(
+          database.customStatement('''
+          UPDATE inventory_balances
+          SET quantity_milli_units = 999
+          WHERE product_id = 'inventory-product'
+        '''),
+          throwsA(anything),
+        );
+
+        // DELETE: no permite eliminar el saldo histórico.
+        await expectLater(
+          database.customStatement('''
+          DELETE FROM inventory_balances
+          WHERE product_id = 'inventory-product'
+        '''),
+          throwsA(anything),
+        );
+
+        // Las operaciones rechazadas no deben alterar el saldo.
+        final finalBalance = await database.customSelect('''
+        SELECT quantity_milli_units
+        FROM inventory_balances
+        WHERE product_id = 'inventory-product'
+      ''').getSingle();
+
+        expect(finalBalance.read<int>('quantity_milli_units'), 1000);
+      } finally {
+        await database.close();
+        await temporaryDirectory.delete(recursive: true);
+      }
+    },
+  );
+
+  test('rechaza la migracion de version 20 cuando el saldo no coincide '
+      'con los movimientos', () async {
+    final (temporaryDirectory, databaseFile) =
+        await createVersion20InventoryFixture(inconsistentBalance: true);
+
+    final database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+    try {
+      // La validación de integridad debe abortar la migración.
+      await expectLater(
+        database.select(database.products).get(),
+        throwsA(anything),
+      );
+    } finally {
+      await database.close();
+    }
+
+    // Inspección directa con SQLite, sin ejecutar otra migración.
+    final rawDatabase = sqlite3.sqlite3.open(databaseFile.path);
+
+    try {
+      final version =
+          rawDatabase.select('PRAGMA user_version').first['user_version']
+              as int;
+
+      expect(version, 20);
+
+      // La inconsistencia original debe seguir intacta:
+      // no debe haberse reparado ni sobrescrito el saldo.
+      final balance =
+          rawDatabase.select('''
+        SELECT quantity_milli_units
+        FROM inventory_balances
+        WHERE product_id = 'inventory-product'
+      ''').first['quantity_milli_units']
+              as int;
+
+      expect(balance, 999);
+
+      // El movimiento histórico tampoco debe haberse alterado.
+      final movement = rawDatabase.select('''
+        SELECT quantity_milli_units, movement_type
+        FROM inventory_movements
+        WHERE id = 'inventory-entry'
+      ''').first;
+
+      expect(movement['quantity_milli_units'], 1000);
+      expect(movement['movement_type'], 'entry');
+
+      // La migración fallida no debe haber instalado parcialmente
+      // ninguno de los tres triggers nuevos.
+      final triggers = rawDatabase.select('''
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'trigger'
+          AND name IN (
+            'validate_inventory_balance_insert',
+            'validate_inventory_balance_update',
+            'prevent_inventory_balance_delete'
+          )
+      ''');
+
+      expect(triggers, isEmpty);
+    } finally {
+      rawDatabase.close();
+      await temporaryDirectory.delete(recursive: true);
+    }
+  });
+  test(
+    'migra de version 21 a 22 y corrige restore_inventory_balance',
+    () async {
+      final (temporaryDirectory, databaseFile) =
+          await createVersion20InventoryFixture(inconsistentBalance: false);
+
+      // Simula una base v21 que todavía tiene la definición antigua
+      // del trigger restore_inventory_balance.
+      final rawDatabase = sqlite3.sqlite3.open(databaseFile.path);
+
+      try {
+        rawDatabase.execute('''
+        DROP TRIGGER IF EXISTS restore_inventory_balance
+      ''');
+
+        rawDatabase.execute('''
+        CREATE TRIGGER restore_inventory_balance
+        AFTER UPDATE OF track_inventory ON products
+        WHEN NEW.track_inventory = 1
+        BEGIN
+          INSERT OR IGNORE INTO inventory_balances (
+            product_id,
+            quantity_milli_units,
+            updated_at
+          )
+          VALUES (
+            NEW.id,
+            0,
+            CAST(strftime('%s', 'now') AS INTEGER) * 1000
+          );
+        END
+      ''');
+
+        rawDatabase.execute('PRAGMA user_version = 21');
+      } finally {
+        rawDatabase.close();
+      }
+
+      final database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+      try {
+        // Ejecuta la migración v21 -> v22.
+        await database.select(database.products).get();
+
+        final version = await database
+            .customSelect('PRAGMA user_version')
+            .getSingle();
+
+        expect(version.read<int>('user_version'), 22);
+
+        final trigger = await database.customSelect('''
+        SELECT sql
+        FROM sqlite_master
+        WHERE type = 'trigger'
+          AND name = 'restore_inventory_balance'
+      ''').getSingle();
+
+        final triggerSql = trigger.read<String>('sql');
+
+        expect(triggerSql, contains('OLD.track_inventory = 0'));
+        expect(triggerSql, contains('NEW.track_inventory = 1'));
+
+        // El saldo y el movimiento histórico deben conservarse.
+        final balance = await database.customSelect('''
+        SELECT quantity_milli_units
+        FROM inventory_balances
+        WHERE product_id = 'inventory-product'
+      ''').getSingle();
+
+        expect(balance.read<int>('quantity_milli_units'), 1000);
+
+        final movementCount = await database.customSelect('''
+        SELECT COUNT(*) AS total
+        FROM inventory_movements
+        WHERE product_id = 'inventory-product'
+      ''').getSingle();
+
+        expect(movementCount.read<int>('total'), 1);
+      } finally {
+        await database.close();
+        await temporaryDirectory.delete(recursive: true);
+      }
+    },
+  );
 }
