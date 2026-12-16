@@ -1,14 +1,17 @@
+﻿
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
+import '../domain/entities/supplier.dart' as domain;
+import '../domain/errors/supplier_errors.dart';
+import '../domain/value_objects/supplier_draft.dart';
 import 'providers/supplier_providers.dart';
 
 class SupplierFormPage extends ConsumerStatefulWidget {
   const SupplierFormPage({this.supplier, super.key});
 
-  final Supplier? supplier;
+  final domain.Supplier? supplier;
 
   @override
   ConsumerState<SupplierFormPage> createState() => _SupplierFormPageState();
@@ -57,6 +60,7 @@ class _SupplierFormPageState extends ConsumerState<SupplierFormPage> {
   String? _validateEmail(String? value) {
     final email = value?.trim() ?? '';
     if (email.isEmpty) return null;
+
     return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)
         ? null
         : 'Introduce un correo electrónico válido.';
@@ -64,31 +68,30 @@ class _SupplierFormPageState extends ConsumerState<SupplierFormPage> {
 
   Future<void> _save() async {
     if (_saving || !_formKey.currentState!.validate()) return;
+
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
+
     try {
-      final repository = ref.read(supplierRepositoryProvider);
+      final draft = SupplierDraft(
+        name: _name.text,
+        taxId: _optional(_taxId),
+        phone: _optional(_phone),
+        email: _optional(_email),
+        address: _optional(_address),
+        notes: _optional(_notes),
+      );
+
       if (_editing) {
-        await repository.updateSupplier(
-          id: widget.supplier!.id,
-          name: _name.text,
-          taxId: _optional(_taxId),
-          phone: _optional(_phone),
-          email: _optional(_email),
-          address: _optional(_address),
-          notes: _optional(_notes),
-        );
+        await ref
+            .read(updateSupplierUseCaseProvider)
+            .execute(widget.supplier!.id, draft);
       } else {
-        await repository.createSupplier(
-          name: _name.text,
-          taxId: _optional(_taxId),
-          phone: _optional(_phone),
-          email: _optional(_email),
-          address: _optional(_address),
-          notes: _optional(_notes),
-        );
+        await ref.read(createSupplierUseCaseProvider).execute(draft);
       }
+
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -96,15 +99,20 @@ class _SupplierFormPageState extends ConsumerState<SupplierFormPage> {
           ),
         ),
       );
+
       context.pop();
     } catch (error) {
       if (!mounted) return;
-      final message = error is ArgumentError || error is StateError
+
+      final message = error is SupplierException
+          ? error.message
+          : error is ArgumentError || error is StateError
           ? error.toString().replaceFirst(
               RegExp(r'^(Invalid argument\(s\): |Bad state: )'),
               '',
             )
           : 'No se pudo guardar el proveedor.';
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(message),
@@ -130,8 +138,9 @@ class _SupplierFormPageState extends ConsumerState<SupplierFormPage> {
               children: [
                 Text(
                   _editing ? 'Editar proveedor' : 'Nuevo proveedor',
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.bold),
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 const Text('Datos de contacto y fiscales del proveedor.'),
@@ -144,8 +153,11 @@ class _SupplierFormPageState extends ConsumerState<SupplierFormPage> {
                   ),
                   textCapitalization: TextCapitalization.words,
                   maxLength: 150,
-                  validator: (value) => value == null || value.trim().isEmpty
+                  validator: (value) =>
+                      value == null || value.trim().isEmpty
                       ? 'El nombre es obligatorio.'
+                      : value.trim().length > 150
+                      ? 'El nombre no puede superar los 150 caracteres.'
                       : null,
                 ),
                 const SizedBox(height: 12),
@@ -209,7 +221,9 @@ class _SupplierFormPageState extends ConsumerState<SupplierFormPage> {
                           ? const SizedBox(
                               width: 18,
                               height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                              ),
                             )
                           : const Icon(Icons.save_outlined),
                       label: Text(

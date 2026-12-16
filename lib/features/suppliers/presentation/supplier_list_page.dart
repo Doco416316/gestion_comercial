@@ -1,8 +1,9 @@
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
+import '../domain/entities/supplier.dart' as domain;
 import 'providers/supplier_providers.dart';
 
 class SupplierListPage extends ConsumerStatefulWidget {
@@ -23,9 +24,11 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
     super.dispose();
   }
 
-  List<Supplier> _filter(List<Supplier> suppliers) {
+  List<domain.Supplier> _filter(List<domain.Supplier> suppliers) {
     final query = _query.trim().toLowerCase();
+
     if (query.isEmpty) return suppliers;
+
     return suppliers.where((supplier) {
       return [
         supplier.name,
@@ -36,8 +39,9 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
     }).toList();
   }
 
-  Future<void> _toggle(Supplier supplier) async {
+  Future<void> _toggle(domain.Supplier supplier) async {
     final active = !supplier.isActive;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -57,10 +61,16 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
         ],
       ),
     );
+
     if (confirmed != true || !mounted) return;
+
     try {
-      await ref.read(supplierRepositoryProvider).setActive(supplier.id, active);
+      await ref
+          .read(setSupplierActiveUseCaseProvider)
+          .execute(supplier.id, active: active);
+
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -70,17 +80,20 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
       );
     } catch (error) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo actualizar el proveedor: $error')),
+        SnackBar(
+          content: Text('No se pudo actualizar el proveedor: $error'),
+        ),
       );
     }
   }
 
-  Future<void> _edit(Supplier supplier) async {
+  Future<void> _edit(domain.Supplier supplier) async {
     await context.push('/suppliers/edit', extra: supplier);
   }
 
-  Widget _actions(Supplier supplier) => PopupMenuButton<String>(
+  Widget _actions(domain.Supplier supplier) => PopupMenuButton<String>(
     tooltip: 'Acciones del proveedor',
     onSelected: (action) {
       if (action == 'edit') _edit(supplier);
@@ -112,7 +125,10 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final suppliersAsync = ref.watch(suppliersStreamProvider(_includeInactive));
+    final suppliersAsync = ref.watch(
+      domainSuppliersStreamProvider(_includeInactive),
+    );
+
     return suppliersAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, stack) => Center(
@@ -127,6 +143,7 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
       data: (suppliers) {
         final filtered = _filter(suppliers);
         final wide = MediaQuery.sizeOf(context).width >= 760;
+
         return Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -186,7 +203,9 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Incluir proveedores inactivos'),
                 value: _includeInactive,
-                onChanged: (value) => setState(() => _includeInactive = value),
+                onChanged: (value) {
+                  setState(() => _includeInactive = value);
+                },
               ),
               const SizedBox(height: 8),
               Expanded(
@@ -210,7 +229,8 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
                             const SizedBox(height: 8),
                             if (_query.isEmpty)
                               FilledButton.icon(
-                                onPressed: () => context.push('/suppliers/new'),
+                                onPressed: () =>
+                                    context.push('/suppliers/new'),
                                 icon: const Icon(Icons.add),
                                 label: const Text('Registrar proveedor'),
                               ),
@@ -228,7 +248,7 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
     );
   }
 
-  Widget _buildTable(List<Supplier> suppliers) => Card(
+  Widget _buildTable(List<domain.Supplier> suppliers) => Card(
     clipBehavior: Clip.antiAlias,
     child: SingleChildScrollView(
       child: DataTable(
@@ -263,29 +283,29 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
     ),
   );
 
-  Widget _buildCards(List<Supplier> suppliers) => ListView.separated(
+  Widget _buildCards(List<domain.Supplier> suppliers) => ListView.separated(
     itemCount: suppliers.length,
     separatorBuilder: (_, index) => const SizedBox(height: 10),
     itemBuilder: (context, index) {
       final supplier = suppliers[index];
+
+      final contactData = [
+        supplier.taxId,
+        supplier.phone,
+        supplier.email,
+      ].whereType<String>().where((value) => value.isNotEmpty).join(' · ');
+
       return Card(
         child: ListTile(
-          leading: CircleAvatar(child: Icon(Icons.business_outlined)),
+          leading: const CircleAvatar(
+            child: Icon(Icons.business_outlined),
+          ),
           title: Text(
             supplier.name,
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           subtitle: Text(
-            [supplier.taxId, supplier.phone, supplier.email]
-                    .whereType<String>()
-                    .where((value) => value.isNotEmpty)
-                    .join(' · ')
-                    .isEmpty
-                ? 'Sin datos de contacto'
-                : [supplier.taxId, supplier.phone, supplier.email]
-                      .whereType<String>()
-                      .where((value) => value.isNotEmpty)
-                      .join(' · '),
+            contactData.isEmpty ? 'Sin datos de contacto' : contactData,
           ),
           trailing: _actions(supplier),
           isThreeLine: false,

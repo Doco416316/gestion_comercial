@@ -9,20 +9,24 @@ import 'package:go_router/go_router.dart';
 import 'package:gestion_comercial/app/theme/app_theme.dart';
 import 'package:gestion_comercial/core/database/app_database.dart';
 import 'package:gestion_comercial/core/providers/database_provider.dart';
-import 'package:gestion_comercial/features/customers/data/customer_repository.dart';
+import 'package:gestion_comercial/features/customers/data/drift_customer_repository.dart';
+import 'package:gestion_comercial/features/customers/domain/entities/customer.dart'
+    as domain;
+import 'package:gestion_comercial/features/customers/domain/enums/customer_type.dart';
+import 'package:gestion_comercial/features/customers/domain/value_objects/customer_draft.dart';
 import 'package:gestion_comercial/features/customers/presentation/customer_form_page.dart';
 import 'package:gestion_comercial/features/customers/presentation/customer_list_page.dart';
 import 'package:gestion_comercial/app/navigation/app_shell.dart';
 
 void main() {
   late AppDatabase database;
+  late DriftCustomerRepository repository;
   late GoRouter router;
-  late CustomerRepository repository;
   late ProviderContainer container;
 
   setUp(() {
     database = AppDatabase.forTesting(NativeDatabase.memory());
-    repository = CustomerRepository(database);
+    repository = DriftCustomerRepository(database);
 
     container = ProviderContainer(
       overrides: [appDatabaseProvider.overrideWithValue(database)],
@@ -47,7 +51,7 @@ void main() {
               builder: (context, state) {
                 final customer = state.extra;
 
-                if (customer is! Customer) {
+                if (customer is! domain.Customer) {
                   return const Scaffold(body: Text('Cliente no disponible'));
                 }
 
@@ -175,10 +179,12 @@ void main() {
 
   testWidgets('permite editar un cliente existente', (tester) async {
     try {
-      // Crear el registro inicial directamente en la base de datos.
-      await repository.createCustomer(
-        customerType: CustomerRepository.individual,
-        name: 'Cliente original',
+      // Crear el registro inicial mediante el adaptador de dominio.
+      await repository.create(
+        CustomerDraft(
+          customerType: CustomerType.individual,
+          name: 'Cliente original',
+        ),
       );
 
       await pumpTestApp(tester);

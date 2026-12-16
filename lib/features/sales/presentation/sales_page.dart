@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../customers/domain/entities/customer.dart' as domain;
 import 'providers/sales_providers.dart';
 
 class SalesPage extends ConsumerStatefulWidget {
@@ -47,7 +48,7 @@ class _SalesPageState extends ConsumerState<SalesPage> {
 
   Widget _buildContent(
     List<Sale> sales,
-    List<Customer> customers,
+    List<domain.Customer> customers,
     List<Currency> currencies,
   ) {
     final filtered = _status == 'all'

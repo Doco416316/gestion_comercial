@@ -1,20 +1,56 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/database/app_database.dart';
 import '../../../../core/providers/database_provider.dart';
-import '../../data/customer_repository.dart';
+import '../../application/use_cases/create_customer.dart';
+import '../../application/use_cases/get_customer_by_id.dart';
+import '../../application/use_cases/get_customers.dart';
+import '../../application/use_cases/set_customer_active.dart';
+import '../../application/use_cases/update_customer.dart';
+import '../../data/drift_customer_repository.dart';
+import '../../domain/entities/customer.dart' as domain;
+import '../../domain/repositories/customer_repository.dart'
+    as domain_repository;
 
-final customerRepositoryProvider = Provider<CustomerRepository>((ref) {
-  final database = ref.watch(appDatabaseProvider);
+// -----------------------------------------------------------------------------
+// Acceso a clientes: dominio + casos de uso + adaptador Drift.
+// -----------------------------------------------------------------------------
 
-  return CustomerRepository(database);
-});
-
-final customersStreamProvider = StreamProvider.family<List<Customer>, bool>((
+final driftCustomerRepositoryProvider = Provider<DriftCustomerRepository>((
   ref,
-  includeInactive,
 ) {
-  final repository = ref.watch(customerRepositoryProvider);
-
-  return repository.watchAll(includeInactive: includeInactive);
+  final database = ref.watch(appDatabaseProvider);
+  return DriftCustomerRepository(database);
 });
+
+final customerDomainRepositoryProvider =
+    Provider<domain_repository.CustomerRepository>((ref) {
+      return ref.watch(driftCustomerRepositoryProvider);
+    });
+
+final createCustomerUseCaseProvider = Provider<CreateCustomer>((ref) {
+  return CreateCustomer(ref.watch(customerDomainRepositoryProvider));
+});
+
+final updateCustomerUseCaseProvider = Provider<UpdateCustomer>((ref) {
+  return UpdateCustomer(ref.watch(customerDomainRepositoryProvider));
+});
+
+final getCustomerByIdUseCaseProvider = Provider<GetCustomerById>((ref) {
+  return GetCustomerById(ref.watch(customerDomainRepositoryProvider));
+});
+
+final getCustomersUseCaseProvider = Provider<GetCustomers>((ref) {
+  return GetCustomers(ref.watch(customerDomainRepositoryProvider));
+});
+
+final setCustomerActiveUseCaseProvider = Provider<SetCustomerActive>((ref) {
+  return SetCustomerActive(ref.watch(customerDomainRepositoryProvider));
+});
+
+/// Stream de clientes mediante el adaptador Drift.
+/// El contrato de dominio sigue sin exponer watchAll.
+final domainCustomersStreamProvider =
+    StreamProvider.family<List<domain.Customer>, bool>((ref, includeInactive) {
+      final repository = ref.watch(driftCustomerRepositoryProvider);
+      return repository.watchAll(includeInactive: includeInactive);
+    });

@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:gestion_comercial/core/database/app_database.dart';
+import 'package:gestion_comercial/features/inventory/data/inventory_repository.dart';
 import 'package:gestion_comercial/features/sales/data/sales_repository.dart';
 import 'package:gestion_comercial/features/sales/domain/sale_payment_service.dart';
 import 'package:gestion_comercial/features/settings/data/currency_repository.dart';
@@ -14,7 +15,10 @@ void main() {
 
   setUp(() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
-    repository = SalesRepository(db);
+    repository = SalesRepository(
+      db,
+      inventoryMovementCorrection: InventoryRepository(db),
+    );
   });
 
   tearDown(() async => db.close());
@@ -32,14 +36,18 @@ void main() {
         );
   }
 
-  Future<void> seedForeignCurrency() async {
+  Future<void> seedForeignCurrency({
+    String code = 'USD',
+    int decimalDigits = 2,
+  }) async {
     await db
         .into(db.currencies)
         .insert(
           CurrenciesCompanion.insert(
-            code: 'USD',
-            name: 'Dólar estadounidense',
-            symbol: 'USD',
+            code: code,
+            name: code == 'USD' ? 'Dólar estadounidense' : code,
+            symbol: code,
+            decimalDigits: Value(decimalDigits),
           ),
         );
   }
@@ -107,11 +115,12 @@ void main() {
   Future<String> draft({
     String? customerId,
     SalePaymentType type = SalePaymentType.credit,
+    String currencyCode = 'CUP',
   }) async {
     return repository.createDraft(
       customerId: customerId,
       saleDate: date,
-      currencyCode: 'CUP',
+      currencyCode: currencyCode,
       paymentType: type,
     );
   }
@@ -544,6 +553,141 @@ void main() {
       expect(await repository.getPayments(saleId), isEmpty);
     });
 
+    test('rechaza un segundo abono que supera el saldo restante y conserva el primero', () async {
+      await seedBaseCurrency();
+
+      final productId = await seedProduct(trackInventory: false);
+      final saleId = await draft(customerId: await seedCustomer());
+
+      await repository.addDetail(
+        saleId: saleId,
+        productId: productId,
+        quantityMilliUnits: 1000,
+        unitPriceMinorUnits: 1000,
+      );
+
+      await repository.confirmSale(saleId: saleId);
+
+      final firstPaymentId = await repository.registerPayment(
+        saleId: saleId,
+        amountMinorUnits: 600,
+        currencyCode: 'CUP',
+        paymentDate: date,
+        paymentMethod: 'cash',
+      );
+
+      await expectLater(
+        repository.registerPayment(
+          saleId: saleId,
+          amountMinorUnits: 401,
+          currencyCode: 'CUP',
+          paymentDate: date.add(const Duration(days: 1)),
+          paymentMethod: 'cash',
+        ),
+        throwsArgumentError,
+      );
+
+      final payments = await repository.getPayments(saleId);
+
+      expect(payments, hasLength(1));
+      expect(payments.single.id, firstPaymentId);
+      expect(payments.single.amountMinorUnits, 600);
+      expect(payments.single.appliedAmountMinorUnits, 600);
+
+      expect(await repository.getOutstandingBalance(saleId), 400);
+    });
+
+    test(
+      'revierte el registro del pago si SQLite rechaza su inserción',
+      () async {
+        await seedBaseCurrency();
+
+        final productId = await seedProduct(trackInventory: false);
+        final saleId = await draft(customerId: await seedCustomer());
+
+        await repository.addDetail(
+          saleId: saleId,
+          productId: productId,
+          quantityMilliUnits: 1000,
+          unitPriceMinorUnits: 10000,
+        );
+
+        await repository.confirmSale(saleId: saleId);
+
+        expect(await repository.getPayments(saleId), isEmpty);
+        expect(await repository.getPaidAmount(saleId), 0);
+        expect(await repository.getOutstandingBalance(saleId), 10000);
+
+        await db.customStatement('''
+          CREATE TRIGGER force_payment_insert_failure
+          BEFORE INSERT ON sale_payments
+          BEGIN
+            SELECT RAISE(ABORT, 'forced payment insert failure');
+          END;
+        ''');
+
+        await expectLater(
+          repository.registerPayment(
+            saleId: saleId,
+            amountMinorUnits: 2500,
+            currencyCode: 'CUP',
+            paymentDate: date.add(const Duration(days: 1)),
+            paymentMethod: 'cash',
+          ),
+          throwsA(anything),
+        );
+
+        expect(await repository.getPayments(saleId), isEmpty);
+        expect(await repository.getPaidAmount(saleId), 0);
+        expect(await repository.getOutstandingBalance(saleId), 10000);
+      },
+    );
+
+    test('los pagos registrados son inmutables mediante SQL directo', () async {
+      await seedBaseCurrency();
+
+      final productId = await seedProduct(trackInventory: false);
+      final saleId = await draft(customerId: await seedCustomer());
+
+      await repository.addDetail(
+        saleId: saleId,
+        productId: productId,
+        quantityMilliUnits: 1000,
+        unitPriceMinorUnits: 1000,
+      );
+
+      await repository.confirmSale(saleId: saleId);
+
+      final paymentId = await repository.registerPayment(
+        saleId: saleId,
+        amountMinorUnits: 600,
+        currencyCode: 'CUP',
+        paymentDate: date,
+        paymentMethod: 'cash',
+      );
+
+      await expectLater(
+        db.customStatement(
+          "UPDATE sale_payments SET amount_minor_units = 500 "
+          "WHERE id = '$paymentId'",
+        ),
+        throwsA(anything),
+      );
+
+      await expectLater(
+        db.customStatement("DELETE FROM sale_payments WHERE id = '$paymentId'"),
+        throwsA(anything),
+      );
+
+      final payments = await repository.getPayments(saleId);
+
+      expect(payments, hasLength(1));
+      expect(payments.single.id, paymentId);
+      expect(payments.single.amountMinorUnits, 600);
+      expect(payments.single.appliedAmountMinorUnits, 600);
+      expect(await repository.getOutstandingBalance(saleId), 400);
+    });
+
     test('no permite modificar detalles después de confirmar', () async {
       await seedBaseCurrency();
       final productId = await seedProduct(trackInventory: false);
@@ -797,6 +941,47 @@ void main() {
   });
 
   group('SalesRepository - devoluciones', () {
+    test(
+      'revierte la transacción cuando SQLite rechaza insertar una devolución',
+      () async {
+        final saleId = await createCancelledSale();
+
+        final balanceBefore = await repository.getRefundableBalance(saleId);
+        expect(balanceBefore, 10000);
+        expect(await repository.getRefundedAmount(saleId), 0);
+        expect(await repository.getRefunds(saleId), isEmpty);
+
+        // Fuerza un error justo al insertar la devolución.
+        await db.customStatement('''
+      CREATE TRIGGER force_refund_insert_failure
+      BEFORE INSERT ON sale_refunds
+      BEGIN
+        SELECT RAISE(ABORT, 'forced refund insert failure');
+      END;
+    ''');
+
+        await expectLater(
+          repository.registerRefund(
+            saleId: saleId,
+            amountMinorUnits: 2500,
+            currencyCode: 'CUP',
+            refundDate: date,
+            refundMethod: 'cash',
+          ),
+          throwsA(
+            predicate(
+              (error) =>
+                  error.toString().contains('forced refund insert failure'),
+            ),
+          ),
+        );
+
+        // La transacción debe haber dejado intacto el estado anterior.
+        expect(await repository.getRefunds(saleId), isEmpty);
+        expect(await repository.getRefundedAmount(saleId), 0);
+        expect(await repository.getRefundableBalance(saleId), balanceBefore);
+      },
+    );
     test(
       'registra una devolución parcial y conserva los pagos históricos',
       () async {
@@ -1138,4 +1323,130 @@ void main() {
       expect(await repository.getRefundedAmount(saleId), 2000);
     });
   });
+
+  test(
+    'convierte correctamente un abono en una moneda sin decimales',
+    () async {
+      await seedBaseCurrency();
+      await seedForeignCurrency(code: 'JPY', decimalDigits: 0);
+
+      await seedExchangeRate(
+        currencyCode: 'JPY',
+        rate: '25',
+        effectiveAt: date,
+      );
+
+      final productId = await seedProduct(trackInventory: false);
+      final saleId = await draft(customerId: await seedCustomer());
+
+      await repository.addDetail(
+        saleId: saleId,
+        productId: productId,
+        quantityMilliUnits: 1000,
+        unitPriceMinorUnits: 10000,
+      );
+
+      await repository.confirmSale(saleId: saleId);
+
+      await repository.registerPayment(
+        saleId: saleId,
+        amountMinorUnits: 1,
+        currencyCode: 'JPY',
+        paymentDate: date,
+        paymentMethod: 'cash',
+      );
+
+      final payments = await repository.getPayments(saleId);
+
+      expect(payments, hasLength(1));
+      expect(payments.single.amountMinorUnits, 1);
+      expect(payments.single.currencyCode, 'JPY');
+      expect(payments.single.appliedAmountMinorUnits, 2500);
+    },
+  );
+
+  test(
+    'convierte correctamente un abono en una moneda con tres decimales',
+    () async {
+      await seedBaseCurrency();
+      await seedForeignCurrency(code: 'KWD', decimalDigits: 3);
+
+      await seedExchangeRate(
+        currencyCode: 'KWD',
+        rate: '25',
+        effectiveAt: date,
+      );
+
+      final productId = await seedProduct(trackInventory: false);
+      final saleId = await draft(customerId: await seedCustomer());
+
+      await repository.addDetail(
+        saleId: saleId,
+        productId: productId,
+        quantityMilliUnits: 1000,
+        unitPriceMinorUnits: 10000,
+      );
+
+      await repository.confirmSale(saleId: saleId);
+
+      await repository.registerPayment(
+        saleId: saleId,
+        amountMinorUnits: 1000,
+        currencyCode: 'KWD',
+        paymentDate: date,
+        paymentMethod: 'cash',
+      );
+
+      final payments = await repository.getPayments(saleId);
+
+      expect(payments, hasLength(1));
+      expect(payments.single.amountMinorUnits, 1000);
+      expect(payments.single.currencyCode, 'KWD');
+      expect(payments.single.appliedAmountMinorUnits, 2500);
+    },
+  );
+
+  test(
+    'redondea HALF_UP al convertir un abono entre monedas extranjeras',
+    () async {
+      await seedBaseCurrency();
+      await seedForeignCurrency(code: 'USD');
+      await seedForeignCurrency(code: 'EUR');
+
+      await seedExchangeRate(currencyCode: 'USD', rate: '2', effectiveAt: date);
+
+      await seedExchangeRate(currencyCode: 'EUR', rate: '3', effectiveAt: date);
+
+      final productId = await seedProduct(trackInventory: false);
+      final saleId = await draft(
+        customerId: await seedCustomer(),
+        currencyCode: 'USD',
+      );
+
+      await repository.addDetail(
+        saleId: saleId,
+        productId: productId,
+        quantityMilliUnits: 1000,
+        unitPriceMinorUnits: 100,
+      );
+
+      await repository.confirmSale(saleId: saleId);
+
+      await repository.registerPayment(
+        saleId: saleId,
+        amountMinorUnits: 1,
+        currencyCode: 'EUR',
+        paymentDate: date,
+        paymentMethod: 'cash',
+      );
+
+      final payments = await repository.getPayments(saleId);
+
+      expect(payments, hasLength(1));
+      expect(payments.single.amountMinorUnits, 1);
+      expect(payments.single.currencyCode, 'EUR');
+      expect(payments.single.exchangeRateToBaseSnapshot, '3');
+      expect(payments.single.appliedAmountMinorUnits, 2);
+    },
+  );
 }

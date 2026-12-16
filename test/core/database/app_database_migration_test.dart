@@ -583,7 +583,7 @@ void main() {
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(versionRow.read<int>('user_version'), 22);
+      expect(versionRow.read<int>('user_version'), 23);
 
       // Comprueba la integridad de las relaciones.
       final foreignKeyViolations = await database
@@ -1032,7 +1032,7 @@ void main() {
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(versionRow.read<int>('user_version'), 22);
+      expect(versionRow.read<int>('user_version'), 23);
     } finally {
       await database.close();
     }
@@ -1602,6 +1602,59 @@ void main() {
         throwsA(anything),
       );
 
+
+      // SQLite no debe aceptar REAL en el importe recibido.
+      await expectLater(
+        database.customStatement('''
+          INSERT INTO sale_payments (
+            id, sale_id, amount_minor_units, currency_code,
+            exchange_rate_to_base_snapshot, applied_amount_minor_units,
+            payment_date, payment_method
+          )
+          VALUES (
+            'payment-real-amount', 'sale-payment-test', 1000.5, 'CUP',
+            '1', 1000, $timestamp, 'cash'
+          )
+        '''),
+        throwsA(anything),
+      );
+
+      // SQLite tampoco debe aceptar REAL en el importe aplicado.
+      await expectLater(
+        database.customStatement('''
+          INSERT INTO sale_payments (
+            id, sale_id, amount_minor_units, currency_code,
+            exchange_rate_to_base_snapshot, applied_amount_minor_units,
+            payment_date, payment_method
+          )
+          VALUES (
+            'payment-real-applied', 'sale-payment-test', 1000, 'CUP',
+            '1', 1000.5, $timestamp, 'cash'
+          )
+        '''),
+        throwsA(anything),
+      );
+
+      // Los pagos registrados deben ser inmutables también después
+      // de migrar una base de datos existente.
+      await expectLater(
+        database.customStatement('''
+          UPDATE sale_payments
+          SET amount_minor_units = 3000
+          WHERE id = 'payment-valid'
+        '''),
+        throwsA(anything),
+      );
+
+      await expectLater(
+        database.customStatement('''
+          DELETE FROM sale_payments
+          WHERE id = 'payment-valid'
+        '''),
+        throwsA(anything),
+      );
+
+
       // El pago válido debe conservarse y los rechazados no deben insertarse.
       final payments = await database.customSelect('''
         SELECT id, applied_amount_minor_units
@@ -1625,7 +1678,7 @@ void main() {
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(versionRow.read<int>('user_version'), 22);
+      expect(versionRow.read<int>('user_version'), 23);
     } finally {
       await database.close();
     }
@@ -1716,7 +1769,7 @@ void main() {
       final versionRow = await database
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(versionRow.read<int>('user_version'), 22);
+      expect(versionRow.read<int>('user_version'), 23);
 
       final salesTriggers = await database.customSelect('''
         SELECT name FROM sqlite_master
@@ -1872,7 +1925,7 @@ void main() {
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(versionRow.read<int>('user_version'), 22);
+      expect(versionRow.read<int>('user_version'), 23);
 
       // Comprueba que la venta y el pago históricos siguen intactos.
       final sale = await (database.select(
@@ -2005,7 +2058,7 @@ void main() {
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(versionRow.read<int>('user_version'), 22);
+      expect(versionRow.read<int>('user_version'), 23);
 
       final trigger = await database.customSelect('''
         SELECT name
@@ -2093,7 +2146,7 @@ void main() {
             .customSelect('PRAGMA user_version')
             .getSingle();
 
-        expect(version.read<int>('user_version'), 22);
+        expect(version.read<int>('user_version'), 23);
 
         final trigger = await database.customSelect('''
         SELECT name
@@ -2226,7 +2279,7 @@ void main() {
     },
   );
 
-  test('migra el historial de devoluciones de la versión 19 a la 21', () async {
+    test('migra el historial de devoluciones de la versión 19 a la 22', () async {
     final temporaryDirectory = await Directory.systemTemp.createTemp(
       'sale_refunds_migration_test_',
     );
@@ -2285,54 +2338,105 @@ void main() {
       await database.customStatement(
         'DROP TRIGGER IF EXISTS prevent_base_currency_change_after_history',
       );
+
       await database.customStatement('PRAGMA user_version = 19');
       await database.close();
 
-      // Al reabrir, Drift debe ejecutar únicamente la migración 19 -> 20.
+      // Al reabrir, Drift debe ejecutar las migraciones pendientes.
       database = AppDatabase.forTesting(NativeDatabase(databaseFile));
 
       final version = await database
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.read<int>('user_version'), 22);
 
+      expect(version.read<int>('user_version'), 23);
+
+      // La venta histórica debe conservarse.
       final sale = await (database.select(
         database.sales,
       )..where((row) => row.id.equals('sale-v19'))).getSingle();
+
       expect(sale.totalMinorUnits, 10000);
       expect(sale.status, 'confirmed');
 
+      // El pago histórico debe conservarse.
       final payment = await (database.select(
         database.salePayments,
       )..where((row) => row.id.equals('payment-v19'))).getSingle();
+
       expect(payment.amountMinorUnits, 3000);
       expect(payment.appliedAmountMinorUnits, 3000);
 
-      // La tabla y el índice nuevos deben existir tras la migración.
+      // La tabla de devoluciones debe existir.
       final refundTable = await database.customSelect('''
-        SELECT name FROM sqlite_master
-        WHERE type = 'table' AND name = 'sale_refunds'
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'table'
+          AND name = 'sale_refunds'
       ''').get();
+
       expect(refundTable, hasLength(1));
 
+      // El índice de devoluciones debe existir.
       final refundIndex = await database.customSelect('''
-        SELECT name FROM sqlite_master
-        WHERE type = 'index' AND name = 'idx_sale_refunds_sale_date'
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'index'
+          AND name = 'idx_sale_refunds_sale_date'
       ''').get();
+
       expect(refundIndex, hasLength(1));
 
       // La migración debe instalar los tres triggers de integridad.
       final refundTriggers = await database.customSelect('''
-        SELECT name FROM sqlite_master
-        WHERE type = 'trigger' AND name IN (
-          'validate_sale_refund_insert',
-          'prevent_sale_refund_update',
-          'prevent_sale_refund_delete'
-        )
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'trigger'
+          AND name IN (
+            'validate_sale_refund_insert',
+            'prevent_sale_refund_update',
+            'prevent_sale_refund_delete'
+          )
       ''').get();
+
       expect(refundTriggers, hasLength(3));
 
-      // Una devolución válida solo puede registrarse después de cancelar.
+      // ---------------------------------------------------------------
+      // 1. Una venta confirmada no puede recibir devoluciones.
+      // Esta comprobación debe realizarse ANTES de cancelar la venta.
+      // ---------------------------------------------------------------
+
+      await expectLater(
+        database.customStatement('''
+          INSERT INTO sale_refunds (
+            id, sale_id, amount_minor_units, currency_code,
+            exchange_rate_to_base_snapshot, applied_amount_minor_units,
+            refund_date, refund_method
+          )
+          VALUES (
+            'refund-not-cancelled', 'sale-v19', 1, 'CUP',
+            '1', 1, 1768172800000, 'cash'
+          )
+        '''),
+        throwsA(anything),
+      );
+
+      // La venta debe seguir confirmada después del intento rechazado.
+      final saleAfterRejectedRefund = await database.customSelect('''
+        SELECT status
+        FROM sales
+        WHERE id = 'sale-v19'
+      ''').getSingle();
+
+      expect(
+        saleAfterRejectedRefund.read<String>('status'),
+        'confirmed',
+      );
+
+      // ---------------------------------------------------------------
+      // 2. Se cancela la venta para permitir las devoluciones.
+      // ---------------------------------------------------------------
+
       await database.customStatement('''
         UPDATE sales
         SET status = 'cancelled',
@@ -2340,6 +2444,12 @@ void main() {
             cancellation_reason = 'Cancelación para probar devolución'
         WHERE id = 'sale-v19'
       ''');
+
+      // ---------------------------------------------------------------
+      // 3. Se registra una devolución válida.
+      // El pago histórico es 3000 y esta devolución es de 1000.
+      // Quedará un saldo reembolsable de 2000.
+      // ---------------------------------------------------------------
 
       await database.customStatement('''
         INSERT INTO sale_refunds (
@@ -2353,7 +2463,85 @@ void main() {
         )
       ''');
 
-      // El registro de devolución es inmutable.
+      // ---------------------------------------------------------------
+      // 4. El trigger debe rechazar una devolución superior al saldo.
+      // Saldo restante: 3000 - 1000 = 2000.
+      // ---------------------------------------------------------------
+
+      await expectLater(
+        database.customStatement('''
+          INSERT INTO sale_refunds (
+            id, sale_id, amount_minor_units, currency_code,
+            exchange_rate_to_base_snapshot, applied_amount_minor_units,
+            refund_date, refund_method
+          )
+          VALUES (
+            'refund-over-balance', 'sale-v19', 2001, 'CUP',
+            '1', 2001, 1768259200000, 'cash'
+          )
+        '''),
+        throwsA(anything),
+      );
+
+      // ---------------------------------------------------------------
+      // 5. El trigger debe rechazar importes no positivos.
+      // ---------------------------------------------------------------
+
+      for (final amount in [0, -100]) {
+        await expectLater(
+          database.customStatement('''
+            INSERT INTO sale_refunds (
+              id, sale_id, amount_minor_units, currency_code,
+              exchange_rate_to_base_snapshot, applied_amount_minor_units,
+              refund_date, refund_method
+            )
+            VALUES (
+              'refund-invalid-amount-$amount',
+              'sale-v19',
+              $amount,
+              'CUP',
+              '1',
+              1,
+              1768259200000,
+              'cash'
+            )
+          '''),
+          throwsA(anything),
+        );
+      }
+
+      // ---------------------------------------------------------------
+      // 6. El trigger también debe rechazar cantidades aplicadas
+      // iguales a cero o negativas.
+      // ---------------------------------------------------------------
+
+      for (final appliedAmount in [0, -100]) {
+        await expectLater(
+          database.customStatement('''
+            INSERT INTO sale_refunds (
+              id, sale_id, amount_minor_units, currency_code,
+              exchange_rate_to_base_snapshot, applied_amount_minor_units,
+              refund_date, refund_method
+            )
+            VALUES (
+              'refund-invalid-applied-$appliedAmount',
+              'sale-v19',
+              100,
+              'CUP',
+              '1',
+              $appliedAmount,
+              1768259200000,
+              'cash'
+            )
+          '''),
+          throwsA(anything),
+        );
+      }
+
+      // ---------------------------------------------------------------
+      // 7. Los registros de devolución son inmutables.
+      // ---------------------------------------------------------------
+
       await expectLater(
         database.customStatement('''
           UPDATE sale_refunds
@@ -2365,18 +2553,49 @@ void main() {
 
       await expectLater(
         database.customStatement('''
-          DELETE FROM sale_refunds WHERE id = 'refund-v20'
+          DELETE FROM sale_refunds
+          WHERE id = 'refund-v20'
         '''),
         throwsA(anything),
       );
 
-      final refunds = await database.select(database.saleRefunds).get();
-      expect(refunds, hasLength(1));
-      expect(refunds.single.amountMinorUnits, 1000);
+      // ---------------------------------------------------------------
+      // 8. Todos los intentos rechazados deben dejar intacto el historial.
+      // ---------------------------------------------------------------
 
+      final refunds = await database.select(database.saleRefunds).get();
+
+      expect(refunds, hasLength(1));
+      expect(refunds.single.id, 'refund-v20');
+      expect(refunds.single.amountMinorUnits, 1000);
+      expect(refunds.single.appliedAmountMinorUnits, 1000);
+
+      final refundCount = await database.customSelect('''
+        SELECT COUNT(*) AS total
+        FROM sale_refunds
+        WHERE sale_id = 'sale-v19'
+      ''').getSingle();
+
+      expect(refundCount.read<int>('total'), 1);
+
+      // El pago histórico tampoco debe haberse alterado.
+      final paymentAfterRefunds = await database.customSelect('''
+        SELECT amount_minor_units, applied_amount_minor_units
+        FROM sale_payments
+        WHERE id = 'payment-v19'
+      ''').getSingle();
+
+      expect(paymentAfterRefunds.read<int>('amount_minor_units'), 3000);
+      expect(
+        paymentAfterRefunds.read<int>('applied_amount_minor_units'),
+        3000,
+      );
+
+      // La integridad referencial debe permanecer intacta.
       final foreignKeyViolations = await database
           .customSelect('PRAGMA foreign_key_check')
           .get();
+
       expect(foreignKeyViolations, isEmpty);
     } finally {
       await database.close();
@@ -2385,7 +2604,7 @@ void main() {
   });
 
   test(
-    'migra de version 20 a 22 e instala las protecciones de saldos',
+    'migra de version 20 a 23 e instala las protecciones de saldos',
     () async {
       final (temporaryDirectory, databaseFile) =
           await createVersion20InventoryFixture(inconsistentBalance: false);
@@ -2400,7 +2619,7 @@ void main() {
             .customSelect('PRAGMA user_version')
             .getSingle();
 
-        expect(version.read<int>('user_version'), 22);
+        expect(version.read<int>('user_version'), 23);
 
         // El saldo histórico debe conservarse.
         final balance = await database.customSelect('''
@@ -2574,7 +2793,7 @@ void main() {
     }
   });
   test(
-    'migra de version 21 a 22 y corrige restore_inventory_balance',
+    'migra de version 21 a 23 y corrige restore_inventory_balance',
     () async {
       final (temporaryDirectory, databaseFile) =
           await createVersion20InventoryFixture(inconsistentBalance: false);
@@ -2621,7 +2840,7 @@ void main() {
             .customSelect('PRAGMA user_version')
             .getSingle();
 
-        expect(version.read<int>('user_version'), 22);
+        expect(version.read<int>('user_version'), 23);
 
         final trigger = await database.customSelect('''
         SELECT sql
@@ -2657,4 +2876,145 @@ void main() {
       }
     },
   );
+
+  test('migra de version 22 a 23 y refuerza los importes de pagos', () async {
+    final (temporaryDirectory, databaseFile) =
+        await createVersion20InventoryFixture(inconsistentBalance: false);
+
+    // Simula una base v22 con la definición histórica del trigger de pagos.
+    final rawDatabase = sqlite3.sqlite3.open(databaseFile.path);
+
+    try {
+      rawDatabase.execute('''
+        DROP TRIGGER IF EXISTS validate_sale_payment_insert
+      ''');
+
+      rawDatabase.execute('''
+        CREATE TRIGGER validate_sale_payment_insert
+        BEFORE INSERT ON sale_payments
+        BEGIN
+          SELECT RAISE(
+            ABORT,
+            'Solo se pueden registrar pagos en ventas confirmadas'
+          )
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM sales
+            WHERE id = NEW.sale_id
+              AND status = 'confirmed'
+          );
+
+          SELECT RAISE(
+            ABORT,
+            'El importe del pago debe ser mayor que cero'
+          )
+          WHERE NEW.amount_minor_units <= 0;
+
+          SELECT RAISE(
+            ABORT,
+            'El importe aplicado debe ser mayor que cero'
+          )
+          WHERE NEW.applied_amount_minor_units <= 0;
+
+          SELECT RAISE(
+            ABORT,
+            'El pago supera el saldo pendiente de la venta'
+          )
+          WHERE NEW.applied_amount_minor_units > (
+            SELECT
+              s.total_minor_units - COALESCE(
+                (
+                  SELECT SUM(sp.applied_amount_minor_units)
+                  FROM sale_payments sp
+                  WHERE sp.sale_id = s.id
+                ),
+                0
+              )
+            FROM sales s
+            WHERE s.id = NEW.sale_id
+          );
+        END
+      ''');
+
+      // Comprueba que la base contiene realmente el trigger histórico de v22.
+      final oldTrigger = rawDatabase.select('''
+        SELECT sql
+        FROM sqlite_master
+        WHERE type = 'trigger'
+          AND name = 'validate_sale_payment_insert'
+      ''').single['sql'] as String;
+
+      expect(
+        oldTrigger,
+        isNot(contains("typeof(NEW.amount_minor_units) <> 'integer'")),
+      );
+      expect(
+        oldTrigger,
+        isNot(contains(
+          "typeof(NEW.applied_amount_minor_units) <> 'integer'",
+        )),
+      );
+      expect(
+        oldTrigger,
+        contains('El pago supera el saldo pendiente de la venta'),
+      );
+
+      rawDatabase.execute('PRAGMA user_version = 22');
+    } finally {
+      rawDatabase.close();
+    }
+
+    final database = AppDatabase.forTesting(NativeDatabase(databaseFile));
+
+    try {
+      // Abrir la base ejecuta la migración v22 -> v23.
+      await database.select(database.products).get();
+
+      final version = await database
+          .customSelect('PRAGMA user_version')
+          .getSingle();
+
+      expect(version.read<int>('user_version'), 23);
+
+      final trigger = await database.customSelect('''
+        SELECT sql
+        FROM sqlite_master
+        WHERE type = 'trigger'
+          AND name = 'validate_sale_payment_insert'
+      ''').getSingle();
+
+      final triggerSql = trigger.read<String>('sql');
+
+      // La migración debe reemplazar la definición histórica por la de v23.
+      expect(
+        triggerSql,
+        contains("typeof(NEW.amount_minor_units) <> 'integer'"),
+      );
+      expect(
+        triggerSql,
+        contains("typeof(NEW.applied_amount_minor_units) <> 'integer'"),
+      );
+
+      // Las validaciones de negocio que ya existían deben conservarse.
+      expect(
+        triggerSql,
+        contains('Solo se pueden registrar pagos en ventas confirmadas'),
+      );
+      expect(
+        triggerSql,
+        contains('El importe del pago debe ser un entero mayor que cero'),
+      );
+      expect(
+        triggerSql,
+        contains('El importe aplicado debe ser un entero mayor que cero'),
+      );
+      expect(
+        triggerSql,
+        contains('El pago supera el saldo pendiente de la venta'),
+      );
+    } finally {
+      await database.close();
+      await temporaryDirectory.delete(recursive: true);
+    }
+  });
 }

@@ -1,4 +1,4 @@
-package com.example.gestion_comercial
+﻿package com.comtix.gestioncomercial
 
 import io.flutter.embedding.android.FlutterActivity
 
