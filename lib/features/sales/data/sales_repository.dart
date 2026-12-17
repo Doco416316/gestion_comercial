@@ -7,12 +7,13 @@ import '../../purchases/domain/purchase_calculation_service.dart';
 import '../../settings/data/exchange_rate_repository.dart';
 import '../domain/sale_payment_service.dart';
 
-import '../../inventory/data/inventory_repository.dart';
+import '../../inventory/domain/repositories/inventory_movement_correction.dart';
 
 /// Persistencia y reglas transaccionales del ciclo de vida de las ventas.
 class SalesRepository {
   SalesRepository(
     this._db, {
+    required this._inventoryMovementCorrection,
     PurchaseCalculationService? calculationService,
     SalePaymentService? paymentService,
     ExchangeRateRepository? exchangeRateRepository,
@@ -21,6 +22,7 @@ class SalesRepository {
        _rates = exchangeRateRepository ?? ExchangeRateRepository(_db);
 
   final AppDatabase _db;
+  final InventoryMovementCorrection _inventoryMovementCorrection;
   final PurchaseCalculationService _calculations;
   final SalePaymentService _payments;
   final ExchangeRateRepository _rates;
@@ -37,7 +39,7 @@ class SalesRepository {
 
   Stream<List<Sale>> watchByStatus(String status) {
     if (!{'draft', 'confirmed', 'cancelled'}.contains(status)) {
-      throw ArgumentError('Estado de venta no válido: $status.');
+      throw ArgumentError('Estado de venta no vÃ¡lido: $status.');
     }
     return (_db.select(_db.sales)
           ..where((r) => r.status.equals(status))
@@ -99,7 +101,7 @@ class SalesRepository {
     if (paymentType == SalePaymentType.credit &&
         (customerId == null || customerId.trim().isEmpty)) {
       throw ArgumentError(
-        'Las ventas a crédito requieren un cliente registrado.',
+        'Las ventas a crÃ©dito requieren un cliente registrado.',
       );
     }
     return _db.transaction(() async {
@@ -144,7 +146,7 @@ class SalesRepository {
     if (paymentType == SalePaymentType.credit &&
         (customerId == null || customerId.trim().isEmpty)) {
       throw ArgumentError(
-        'Las ventas a crédito requieren un cliente registrado.',
+        'Las ventas a crÃ©dito requieren un cliente registrado.',
       );
     }
     await _db.transaction(() async {
@@ -175,7 +177,7 @@ class SalesRepository {
     });
   }
 
-  // Líneas y recálculo
+  // LÃ­neas y recÃ¡lculo
   Future<String> addDetail({
     required String saleId,
     required String productId,
@@ -385,7 +387,7 @@ class SalesRepository {
         : Decimal.zero;
 
     // Cada movimiento de salida actualiza el saldo mediante los triggers de inventario.
-    // Si cualquier línea no tiene existencias, la transacción revierte toda la venta.
+    // Si cualquier lÃ­nea no tiene existencias, la transacción revierte toda la venta.
     for (final detail in details) {
       final product = await _activeProduct(detail.productId);
       if (!product.trackInventory) {
@@ -417,7 +419,7 @@ class SalesRepository {
     if (payment.paidMinorUnits > 0) {
       final method = _required(
         initialPaymentMethod,
-        'El método de pago es obligatorio.',
+        'El mÃ©todo de pago es obligatorio.',
       );
       if (method.length > 40) {
         throw ArgumentError(
@@ -470,8 +472,6 @@ class SalesRepository {
       }
 
       final details = await getDetails(saleId);
-      final inventoryRepository = InventoryRepository(_db);
-
       // Compensa cada salida de inventario de la venta.
       // Si alguna falla, la transacción completa se revierte.
       for (final detail in details) {
@@ -481,7 +481,7 @@ class SalesRepository {
           continue;
         }
 
-        await inventoryRepository.correctMovementInTransaction(
+        await _inventoryMovementCorrection.correctMovementInTransaction(
           originalMovementId: movementId,
           reason: normalizedReason,
           reference: 'sale:$saleId;cancellation;detail:${detail.id}',
@@ -512,7 +512,7 @@ class SalesRepository {
     final code = _currencyCode(currencyCode);
     final method = _required(
       paymentMethod,
-      'El método de pago es obligatorio.',
+      'El mÃ©todo de pago es obligatorio.',
     );
     if (method.length > 40) {
       throw ArgumentError(
@@ -876,7 +876,7 @@ class SalesRepository {
     for (final row in rows) {
       total += BigInt.from(row.appliedAmountMinorUnits);
       if (total > _maxInt) {
-        throw RangeError('La suma de los pagos supera el límite de SQLite.');
+        throw RangeError('La suma de los pagos supera el lí­mite de SQLite.');
       }
     }
     return total;
@@ -891,7 +891,7 @@ class SalesRepository {
       total += BigInt.from(row.appliedAmountMinorUnits);
       if (total > _maxInt) {
         throw RangeError(
-          'La suma de las devoluciones supera el límite de SQLite.',
+          'La suma de las devoluciones supera el lí­mite de SQLite.',
         );
       }
     }
@@ -913,7 +913,7 @@ class SalesRepository {
   int _checked(BigInt value) {
     if (value < BigInt.zero || value > _maxInt) {
       throw RangeError(
-        'El importe supera el límite de almacenamiento de SQLite.',
+        'El importe supera el lí­mite de almacenamiento de SQLite.',
       );
     }
     return value.toInt();

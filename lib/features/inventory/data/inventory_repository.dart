@@ -1,7 +1,8 @@
-import 'package:drift/drift.dart';
+﻿import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
+import '../domain/repositories/inventory_movement_correction.dart';
 
 class InventoryStock {
   const InventoryStock({
@@ -20,7 +21,7 @@ class InventoryMovementEntry {
   final Product product;
 }
 
-class InventoryRepository {
+class InventoryRepository implements InventoryMovementCorrection {
   InventoryRepository(this._database);
 
   final AppDatabase _database;
@@ -150,7 +151,7 @@ class InventoryRepository {
     final normalizedReference = reference?.trim();
 
     if (!_movementTypes.contains(normalizedType)) {
-      throw ArgumentError('El tipo de movimiento no es válido.');
+      throw ArgumentError('El tipo de movimiento no es vÃ¡lido.');
     }
 
     if (quantityMilliUnits <= 0) {
@@ -169,7 +170,7 @@ class InventoryRepository {
       )..where((table) => table.id.equals(productId))).getSingleOrNull();
 
       if (product == null || !product.isActive) {
-        throw StateError('El producto no existe o está inactivo.');
+        throw StateError('El producto no existe o estÃ¡ inactivo.');
       }
 
       if (!product.trackInventory) {
@@ -221,9 +222,10 @@ class InventoryRepository {
 
   /// Compensa un movimiento dentro de una transacción ya abierta.
   ///
-  /// Este método no inicia ni confirma una transacción propia.
+  /// Este mÃ©todo no inicia ni confirma una transacción propia.
   /// Permite que operaciones como la cancelación de una venta
   /// agrupen la compensación y el cambio de estado atómicamente.
+  @override
   Future<String> correctMovementInTransaction({
     required String originalMovementId,
     required String reason,

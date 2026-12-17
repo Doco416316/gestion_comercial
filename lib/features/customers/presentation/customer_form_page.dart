@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
+import '../domain/entities/customer.dart';
+import '../domain/errors/customer_errors.dart';
+import '../domain/enums/customer_type.dart';
+import '../domain/value_objects/customer_draft.dart';
 import 'providers/customer_providers.dart';
-import '../data/customer_repository.dart';
 
 class CustomerFormPage extends ConsumerStatefulWidget {
   const CustomerFormPage({this.customer, super.key});
@@ -30,7 +32,7 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
   late final TextEditingController _countryController;
   late final TextEditingController _notesController;
 
-  String _customerType = CustomerRepository.individual;
+  CustomerType _customerType = CustomerType.individual;
   String? _documentType;
   bool _isSaving = false;
 
@@ -49,7 +51,7 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
 
     final customer = widget.customer;
 
-    _customerType = customer?.customerType ?? CustomerRepository.individual;
+    _customerType = customer?.customerType ?? CustomerType.individual;
     _documentType = customer?.documentType;
 
     _nameController = TextEditingController(text: customer?.name ?? '');
@@ -138,42 +140,29 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
 
     setState(() => _isSaving = true);
 
-    final repository = ref.read(customerRepositoryProvider);
-
     try {
+      final draft = CustomerDraft(
+        customerType: _customerType,
+        name: _nameController.text,
+        commercialName: _optionalValue(_commercialNameController),
+        documentType: _documentType,
+        documentNumber: _optionalValue(_documentNumberController),
+        phone: _optionalValue(_phoneController),
+        email: _optionalValue(_emailController),
+        address: _optionalValue(_addressController),
+        municipality: _optionalValue(_municipalityController),
+        province: _optionalValue(_provinceController),
+        country: _optionalValue(_countryController),
+        contactPerson: _optionalValue(_contactPersonController),
+        notes: _optionalValue(_notesController),
+      );
+
       if (_isEditing) {
-        await repository.updateCustomer(
-          id: widget.customer!.id,
-          customerType: _customerType,
-          name: _nameController.text,
-          commercialName: _optionalValue(_commercialNameController),
-          documentType: _documentType,
-          documentNumber: _optionalValue(_documentNumberController),
-          phone: _optionalValue(_phoneController),
-          email: _optionalValue(_emailController),
-          address: _optionalValue(_addressController),
-          municipality: _optionalValue(_municipalityController),
-          province: _optionalValue(_provinceController),
-          country: _optionalValue(_countryController),
-          contactPerson: _optionalValue(_contactPersonController),
-          notes: _optionalValue(_notesController),
-        );
+        await ref
+            .read(updateCustomerUseCaseProvider)
+            .execute(widget.customer!.id, draft);
       } else {
-        await repository.createCustomer(
-          customerType: _customerType,
-          name: _nameController.text,
-          commercialName: _optionalValue(_commercialNameController),
-          documentType: _documentType,
-          documentNumber: _optionalValue(_documentNumberController),
-          phone: _optionalValue(_phoneController),
-          email: _optionalValue(_emailController),
-          address: _optionalValue(_addressController),
-          municipality: _optionalValue(_municipalityController),
-          province: _optionalValue(_provinceController),
-          country: _optionalValue(_countryController),
-          contactPerson: _optionalValue(_contactPersonController),
-          notes: _optionalValue(_notesController),
-        );
+        await ref.read(createCustomerUseCaseProvider).execute(draft);
       }
 
       if (!mounted) return;
@@ -192,7 +181,10 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
     } catch (error) {
       if (!mounted) return;
 
-      final message = error is ArgumentError || error is StateError
+      final message =
+          error is CustomerException ||
+              error is ArgumentError ||
+              error is StateError
           ? error.toString().replaceFirst(
               RegExp(r'^(Invalid argument\(s\): |Bad state: )'),
               '',
@@ -322,7 +314,7 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
       title: 'Información general',
       icon: Icons.person_outline,
       children: [
-        DropdownButtonFormField<String>(
+        DropdownButtonFormField<CustomerType>(
           initialValue: _customerType,
           decoration: const InputDecoration(
             labelText: 'Tipo de cliente *',
@@ -330,11 +322,11 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
           ),
           items: const [
             DropdownMenuItem(
-              value: CustomerRepository.individual,
+              value: CustomerType.individual,
               child: Text('Persona'),
             ),
             DropdownMenuItem(
-              value: CustomerRepository.business,
+              value: CustomerType.business,
               child: Text('Empresa'),
             ),
           ],

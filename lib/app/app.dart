@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
-import '../core/database/app_database.dart';
+import '../features/customers/domain/entities/customer.dart' as customer_domain;
 import '../features/customers/presentation/customer_form_page.dart';
 import '../features/customers/presentation/customer_list_page.dart';
+import '../features/dashboard/presentation/dashboard_page.dart';
 import '../features/inventory/presentation/inventory_page.dart';
+import '../features/products/domain/entities/product.dart' as product_domain;
 import '../features/products/presentation/product_form_page.dart';
 import '../features/products/presentation/product_list_page.dart';
+import '../features/suppliers/domain/entities/supplier.dart' as supplier_domain;
 import '../features/suppliers/presentation/supplier_form_page.dart';
 import '../features/suppliers/presentation/supplier_list_page.dart';
 import '../features/sales/presentation/sales_page.dart';
@@ -18,6 +21,7 @@ import '../features/purchases/presentation/purchase_detail_page.dart';
 import '../features/purchases/presentation/purchase_receipt_page.dart';
 import '../features/purchases/presentation/purchase_payment_page.dart';
 import '../features/settings/presentation/settings_page.dart';
+import '../features/reports/presentation/reports_page.dart';
 import 'navigation/app_shell.dart';
 import 'navigation/placeholder_page.dart';
 import 'theme/app_theme.dart';
@@ -30,14 +34,7 @@ final GoRouter _router = GoRouter(
         return AppShell(child: child);
       },
       routes: [
-        GoRoute(
-          path: '/',
-          builder: (context, state) => const PlaceholderPage(
-            title: 'Gestión Comercial',
-            description: 'Panel principal del sistema.',
-            icon: Icons.dashboard_outlined,
-          ),
-        ),
+        GoRoute(path: '/', builder: (context, state) => const DashboardPage()),
         GoRoute(
           path: '/customers',
           builder: (context, state) => const CustomerListPage(),
@@ -51,7 +48,7 @@ final GoRouter _router = GoRouter(
           builder: (context, state) {
             final customer = state.extra;
 
-            if (customer is! Customer) {
+            if (customer is! customer_domain.Customer) {
               return const PlaceholderPage(
                 title: 'Cliente no disponible',
                 description: 'No se recibieron los datos del cliente.',
@@ -74,13 +71,15 @@ final GoRouter _router = GoRouter(
           path: '/suppliers/edit',
           builder: (context, state) {
             final supplier = state.extra;
-            if (supplier is! Supplier) {
+
+            if (supplier is! supplier_domain.Supplier) {
               return const PlaceholderPage(
                 title: 'Proveedor no disponible',
                 description: 'No se recibieron los datos del proveedor.',
                 icon: Icons.error_outline,
               );
             }
+
             return SupplierFormPage(supplier: supplier);
           },
         ),
@@ -96,13 +95,15 @@ final GoRouter _router = GoRouter(
           path: '/products/edit',
           builder: (context, state) {
             final product = state.extra;
-            if (product is! Product) {
+
+            if (product is! product_domain.Product) {
               return const PlaceholderPage(
                 title: 'Producto no disponible',
                 description: 'No se recibieron los datos del producto.',
                 icon: Icons.error_outline,
               );
             }
+
             return ProductFormPage(product: product);
           },
         ),
@@ -119,6 +120,7 @@ final GoRouter _router = GoRouter(
           path: '/sales/detail',
           builder: (context, state) {
             final saleId = state.extra;
+
             if (saleId is! String || saleId.isEmpty) {
               return const PlaceholderPage(
                 title: 'Venta no disponible',
@@ -126,6 +128,7 @@ final GoRouter _router = GoRouter(
                 icon: Icons.error_outline,
               );
             }
+
             return SaleDetailPage(saleId: saleId);
           },
         ),
@@ -141,6 +144,7 @@ final GoRouter _router = GoRouter(
           path: '/purchases/detail',
           builder: (context, state) {
             final purchaseId = state.extra;
+
             if (purchaseId is! String || purchaseId.isEmpty) {
               return const PlaceholderPage(
                 title: 'Compra no disponible',
@@ -148,6 +152,7 @@ final GoRouter _router = GoRouter(
                 icon: Icons.shopping_cart_outlined,
               );
             }
+
             return PurchaseDetailPage(purchaseId: purchaseId);
           },
         ),
@@ -155,6 +160,7 @@ final GoRouter _router = GoRouter(
           path: '/purchases/receipt',
           builder: (context, state) {
             final purchaseId = state.extra;
+
             if (purchaseId is! String || purchaseId.isEmpty) {
               return const PlaceholderPage(
                 title: 'Recepción no disponible',
@@ -162,6 +168,7 @@ final GoRouter _router = GoRouter(
                 icon: Icons.inventory_2_outlined,
               );
             }
+
             return PurchaseReceiptPage(purchaseId: purchaseId);
           },
         ),
@@ -169,6 +176,7 @@ final GoRouter _router = GoRouter(
           path: '/purchases/payment',
           builder: (context, state) {
             final purchaseId = state.extra;
+
             if (purchaseId is! String || purchaseId.isEmpty) {
               return const PlaceholderPage(
                 title: 'Pago no disponible',
@@ -176,8 +184,13 @@ final GoRouter _router = GoRouter(
                 icon: Icons.payments_outlined,
               );
             }
+
             return PurchasePaymentPage(purchaseId: purchaseId);
           },
+        ),
+        GoRoute(
+          path: '/reports',
+          builder: (context, state) => const ReportsPage(),
         ),
         GoRoute(
           path: '/settings',

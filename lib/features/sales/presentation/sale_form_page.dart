@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../customers/domain/entities/customer.dart' as domain;
 import '../../../core/providers/database_provider.dart';
 import '../domain/sale_payment_service.dart';
 import '../../purchases/domain/purchase_calculation_service.dart';
@@ -72,7 +73,7 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
 
   Widget _buildForm(
     List<Currency> currencies,
-    List<Customer> customers,
+    List<domain.Customer> customers,
     List<Product> products,
   ) {
     final selectedCurrency = currencies.firstWhere(
@@ -399,6 +400,7 @@ class _AddSaleLineDialogState extends State<_AddSaleLineDialog> {
     final available = product == null ? null : widget.stock[product.id] ?? 0;
 
     return AlertDialog(
+      scrollable: true,
       title: const Text('Agregar producto'),
       content: SizedBox(
         width: 420,

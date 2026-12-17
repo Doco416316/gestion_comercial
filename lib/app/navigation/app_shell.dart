@@ -43,6 +43,11 @@ class AppShell extends StatelessWidget {
       icon: Icons.point_of_sale_outlined,
     ),
     _NavigationDestination(
+      label: 'Informes',
+      path: '/reports',
+      icon: Icons.analytics_outlined,
+    ),
+    _NavigationDestination(
       label: 'Configuración',
       path: '/settings',
       icon: Icons.settings_outlined,
@@ -67,7 +72,11 @@ class AppShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final location = GoRouterState.of(context).uri.path;
     final selectedIndex = _selectedIndex(location);
-    final isWide = MediaQuery.sizeOf(context).width >= 800;
+    final screenSize = MediaQuery.sizeOf(context);
+
+    // En ventanas bajas se utiliza Drawer para evitar
+    // que los nueve destinos desborden verticalmente.
+    final isWide = screenSize.width >= 800 && screenSize.height >= 700;
 
     return Scaffold(
       appBar: AppBar(

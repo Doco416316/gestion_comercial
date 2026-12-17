@@ -616,7 +616,7 @@ class AppDatabase extends _$AppDatabase {
   static final BigInt _maxSqliteInteger = BigInt.parse('9223372036854775807');
 
   @override
-  int get schemaVersion => 22;
+  int get schemaVersion => 23;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -806,6 +806,12 @@ class AppDatabase extends _$AppDatabase {
       // se ejecute al activar el control de inventario.
       if (from < 22 && to >= 22) {
         await _createInventoryBalanceTriggers();
+      }
+
+      // Versión 23: exigir importes enteros positivos en los pagos de ventas.
+      // Se recrea el trigger para aplicar la validación también a bases existentes.
+      if (from < 23 && to >= 23) {
+        await _createSalesLifecycleProtection();
       }
     },
   );
@@ -1037,15 +1043,17 @@ class AppDatabase extends _$AppDatabase {
 
         SELECT RAISE(
           ABORT,
-          'El importe del pago debe ser mayor que cero'
+          'El importe del pago debe ser un entero mayor que cero'
         )
-        WHERE NEW.amount_minor_units <= 0;
+        WHERE typeof(NEW.amount_minor_units) <> 'integer'
+          OR NEW.amount_minor_units <= 0;
 
         SELECT RAISE(
           ABORT,
-          'El importe aplicado debe ser mayor que cero'
+          'El importe aplicado debe ser un entero mayor que cero'
         )
-        WHERE NEW.applied_amount_minor_units <= 0;
+        WHERE typeof(NEW.applied_amount_minor_units) <> 'integer'
+          OR NEW.applied_amount_minor_units <= 0;
 
         SELECT RAISE(
           ABORT,

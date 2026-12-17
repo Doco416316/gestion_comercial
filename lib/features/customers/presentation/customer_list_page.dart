@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
+import '../domain/entities/customer.dart';
+import '../domain/enums/customer_type.dart';
 import 'providers/customer_providers.dart';
 
 class CustomerListPage extends ConsumerStatefulWidget {
@@ -66,8 +67,8 @@ class _CustomerListPageState extends ConsumerState<CustomerListPage> {
 
     try {
       await ref
-          .read(customerRepositoryProvider)
-          .setActive(customer.id, newStatus);
+          .read(setCustomerActiveUseCaseProvider)
+          .execute(customer.id, active: newStatus);
 
       if (!mounted) return;
 
@@ -132,7 +133,7 @@ class _CustomerListPageState extends ConsumerState<CustomerListPage> {
 
     return customers.where((customer) {
       final matchesType =
-          _typeFilter == 'all' || customer.customerType == _typeFilter;
+          _typeFilter == 'all' || customer.customerType.value == _typeFilter;
 
       final searchableText = [
         customer.name,
@@ -151,7 +152,9 @@ class _CustomerListPageState extends ConsumerState<CustomerListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final customersAsync = ref.watch(customersStreamProvider(_includeInactive));
+    final customersAsync = ref.watch(
+      domainCustomersStreamProvider(_includeInactive),
+    );
 
     return customersAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -433,8 +436,8 @@ class _CustomerListPageState extends ConsumerState<CustomerListPage> {
     );
   }
 
-  Widget _typeChip(String customerType) {
-    final isBusiness = customerType == 'business';
+  Widget _typeChip(CustomerType customerType) {
+    final isBusiness = customerType == CustomerType.business;
 
     return Chip(
       avatar: Icon(
@@ -514,7 +517,7 @@ class _CustomerListPageState extends ConsumerState<CustomerListPage> {
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: () {
-                ref.invalidate(customersStreamProvider(_includeInactive));
+                ref.invalidate(domainCustomersStreamProvider(_includeInactive));
               },
               icon: const Icon(Icons.refresh),
               label: const Text('Reintentar'),

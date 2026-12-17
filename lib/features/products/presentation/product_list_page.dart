@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
+import '../domain/entities/product.dart' as domain_product;
 import 'providers/product_providers.dart';
 
 class ProductListPage extends ConsumerStatefulWidget {
@@ -14,6 +14,7 @@ class ProductListPage extends ConsumerStatefulWidget {
 
 class _ProductListPageState extends ConsumerState<ProductListPage> {
   final _search = TextEditingController();
+
   String _query = '';
   bool _includeInactive = false;
 
@@ -23,9 +24,11 @@ class _ProductListPageState extends ConsumerState<ProductListPage> {
     super.dispose();
   }
 
-  List<Product> _filter(List<Product> products) {
+  List<domain_product.Product> _filter(List<domain_product.Product> products) {
     final query = _query.trim().toLowerCase();
+
     if (query.isEmpty) return products;
+
     return products
         .where(
           (product) => [
@@ -38,8 +41,9 @@ class _ProductListPageState extends ConsumerState<ProductListPage> {
         .toList();
   }
 
-  Future<void> _toggle(Product product) async {
+  Future<void> _toggle(domain_product.Product product) async {
     final active = !product.isActive;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -59,10 +63,16 @@ class _ProductListPageState extends ConsumerState<ProductListPage> {
         ],
       ),
     );
+
     if (confirmed != true || !mounted) return;
+
     try {
-      await ref.read(productRepositoryProvider).setActive(product.id, active);
+      await ref
+          .read(setProductActiveProvider)
+          .call(productId: product.id, active: active);
+
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -72,49 +82,55 @@ class _ProductListPageState extends ConsumerState<ProductListPage> {
       );
     } catch (error) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('No se pudo actualizar el producto: $error')),
       );
     }
   }
 
-  Future<void> _edit(Product product) async {
+  Future<void> _edit(domain_product.Product product) async {
     await context.push('/products/edit', extra: product);
   }
 
-  Widget _actions(Product product) => PopupMenuButton<String>(
-    tooltip: 'Acciones del producto',
-    onSelected: (action) {
-      if (action == 'edit') _edit(product);
-      if (action == 'toggle') _toggle(product);
-    },
-    itemBuilder: (context) => [
-      const PopupMenuItem(
-        value: 'edit',
-        child: ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.edit_outlined),
-          title: Text('Editar'),
-        ),
-      ),
-      PopupMenuItem(
-        value: 'toggle',
-        child: ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(
-            product.isActive
-                ? Icons.block_outlined
-                : Icons.check_circle_outline,
+  Widget _actions(domain_product.Product product) {
+    return PopupMenuButton<String>(
+      tooltip: 'Acciones del producto',
+      onSelected: (action) {
+        if (action == 'edit') _edit(product);
+        if (action == 'toggle') _toggle(product);
+      },
+      itemBuilder: (context) => [
+        const PopupMenuItem(
+          value: 'edit',
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.edit_outlined),
+            title: Text('Editar'),
           ),
-          title: Text(product.isActive ? 'Desactivar' : 'Activar'),
         ),
-      ),
-    ],
-  );
+        PopupMenuItem(
+          value: 'toggle',
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              product.isActive
+                  ? Icons.block_outlined
+                  : Icons.check_circle_outline,
+            ),
+            title: Text(product.isActive ? 'Desactivar' : 'Activar'),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final productsAsync = ref.watch(productsStreamProvider(_includeInactive));
+    final productsAsync = ref.watch(
+      domainProductsStreamProvider(_includeInactive),
+    );
+
     return productsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, stack) => Center(
@@ -129,6 +145,7 @@ class _ProductListPageState extends ConsumerState<ProductListPage> {
       data: (products) {
         final filtered = _filter(products);
         final wide = MediaQuery.sizeOf(context).width >= 760;
+
         return Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -188,7 +205,9 @@ class _ProductListPageState extends ConsumerState<ProductListPage> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Incluir productos inactivos'),
                 value: _includeInactive,
-                onChanged: (value) => setState(() => _includeInactive = value),
+                onChanged: (value) {
+                  setState(() => _includeInactive = value);
+                },
               ),
               const SizedBox(height: 8),
               Expanded(
@@ -230,61 +249,72 @@ class _ProductListPageState extends ConsumerState<ProductListPage> {
     );
   }
 
-  Widget _buildTable(List<Product> products) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: SingleChildScrollView(
-      child: DataTable(
-        columns: const [
-          DataColumn(label: Text('SKU')),
-          DataColumn(label: Text('Producto')),
-          DataColumn(label: Text('Categoría')),
-          DataColumn(label: Text('Unidad')),
-          DataColumn(label: Text('Inventario')),
-          DataColumn(label: Text('Estado')),
-          DataColumn(label: Text('')),
-        ],
-        rows: products
-            .map(
-              (product) => DataRow(
-                cells: [
-                  DataCell(Text(product.sku)),
-                  DataCell(Text(product.name)),
-                  DataCell(Text(product.category ?? '—')),
-                  DataCell(Text(product.unit)),
-                  DataCell(Text(product.trackInventory ? 'Controlado' : 'No')),
-                  DataCell(
-                    Chip(
-                      label: Text(product.isActive ? 'Activo' : 'Inactivo'),
-                      visualDensity: VisualDensity.compact,
+  Widget _buildTable(List<domain_product.Product> products) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        child: DataTable(
+          columns: const [
+            DataColumn(label: Text('SKU')),
+            DataColumn(label: Text('Producto')),
+            DataColumn(label: Text('Categoría')),
+            DataColumn(label: Text('Unidad')),
+            DataColumn(label: Text('Inventario')),
+            DataColumn(label: Text('Estado')),
+            DataColumn(label: Text('')),
+          ],
+          rows: products
+              .map(
+                (product) => DataRow(
+                  cells: [
+                    DataCell(Text(product.sku)),
+                    DataCell(Text(product.name)),
+                    DataCell(Text(product.category ?? '—')),
+                    DataCell(Text(product.unit)),
+                    DataCell(
+                      Text(product.trackInventory ? 'Controlado' : 'No'),
                     ),
-                  ),
-                  DataCell(_actions(product)),
-                ],
-              ),
-            )
-            .toList(),
-      ),
-    ),
-  );
-
-  Widget _buildCards(List<Product> products) => ListView.separated(
-    itemCount: products.length,
-    separatorBuilder: (_, index) => const SizedBox(height: 10),
-    itemBuilder: (context, index) {
-      final product = products[index];
-      return Card(
-        child: ListTile(
-          leading: const CircleAvatar(child: Icon(Icons.inventory_2_outlined)),
-          title: Text(
-            product.name,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          subtitle: Text(
-            '${product.sku} · ${product.category ?? 'Sin categoría'} · ${product.unit}${product.trackInventory ? ' · Control de stock' : ''}',
-          ),
-          trailing: _actions(product),
+                    DataCell(
+                      Chip(
+                        label: Text(product.isActive ? 'Activo' : 'Inactivo'),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                    DataCell(_actions(product)),
+                  ],
+                ),
+              )
+              .toList(),
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
+
+  Widget _buildCards(List<domain_product.Product> products) {
+    return ListView.separated(
+      itemCount: products.length,
+      separatorBuilder: (_, index) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        final product = products[index];
+
+        return Card(
+          child: ListTile(
+            leading: const CircleAvatar(
+              child: Icon(Icons.inventory_2_outlined),
+            ),
+            title: Text(
+              product.name,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              '${product.sku} · ${product.category ?? 'Sin categoría'} · '
+              '${product.unit}'
+              '${product.trackInventory ? ' · Control de stock' : ''}',
+            ),
+            trailing: _actions(product),
+          ),
+        );
+      },
+    );
+  }
 }

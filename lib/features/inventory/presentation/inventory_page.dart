@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/database/app_database.dart';
+import '../../products/domain/entities/product.dart';
 import '../../products/presentation/providers/product_providers.dart';
-import '../data/inventory_repository.dart';
+import '../domain/entities/inventory_movement_entry.dart';
+import '../domain/enums/inventory_movement_type.dart';
 import 'providers/inventory_providers.dart';
 
 class InventoryPage extends ConsumerStatefulWidget {
@@ -263,7 +264,7 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
     final referenceController = TextEditingController();
 
     var productId = eligible.first.id;
-    var movementType = 'entry';
+    var movementType = InventoryMovementType.entry;
 
     final saved = await showDialog<bool>(
       context: context,
@@ -301,31 +302,34 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
                       },
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
+                    DropdownButtonFormField<InventoryMovementType>(
                       initialValue: movementType,
                       decoration: const InputDecoration(
                         labelText: 'Tipo de movimiento *',
                       ),
                       items: const [
                         DropdownMenuItem(
-                          value: 'entry',
+                          value: InventoryMovementType.entry,
                           child: Text('Entrada'),
                         ),
-                        DropdownMenuItem(value: 'exit', child: Text('Salida')),
                         DropdownMenuItem(
-                          value: 'positive_adjustment',
+                          value: InventoryMovementType.exit,
+                          child: Text('Salida'),
+                        ),
+                        DropdownMenuItem(
+                          value: InventoryMovementType.positiveAdjustment,
                           child: Text('Ajuste positivo'),
                         ),
                         DropdownMenuItem(
-                          value: 'negative_adjustment',
+                          value: InventoryMovementType.negativeAdjustment,
                           child: Text('Ajuste negativo'),
                         ),
                         DropdownMenuItem(
-                          value: 'customer_return',
+                          value: InventoryMovementType.customerReturn,
                           child: Text('Devolución de cliente'),
                         ),
                         DropdownMenuItem(
-                          value: 'supplier_return',
+                          value: InventoryMovementType.supplierReturn,
                           child: Text('Devolución a proveedor'),
                         ),
                       ],
@@ -397,8 +401,8 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
         final quantity = _parseQuantity(quantityController.text)!;
 
         await ref
-            .read(inventoryRepositoryProvider)
-            .registerMovement(
+            .read(registerInventoryMovementProvider)
+            .call(
               productId: productId,
               movementType: movementType,
               quantityMilliUnits: quantity,
@@ -451,8 +455,8 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
 
   Future<void> _showHistory(Product product) async {
     final history = await ref
-        .read(inventoryRepositoryProvider)
-        .getMovementHistory(product.id);
+        .read(getInventoryMovementHistoryProvider)
+        .call(product.id);
 
     if (!mounted) {
       return;
@@ -553,8 +557,8 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
 
     try {
       await ref
-          .read(inventoryRepositoryProvider)
-          .correctMovement(originalMovementId: movementId, reason: reason);
+          .read(correctInventoryMovementProvider)
+          .call(originalMovementId: movementId, reason: reason);
 
       if (mounted) {
         Navigator.of(context).pop();
@@ -635,18 +639,21 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
     );
   }
 
-  String _movementLabel(String type) => switch (type) {
-    'entry' => 'Entrada',
-    'exit' => 'Salida',
-    'positive_adjustment' => 'Ajuste positivo',
-    'negative_adjustment' => 'Ajuste negativo',
-    'customer_return' => 'Devolución de cliente',
-    'supplier_return' => 'Devolución a proveedor',
-    _ => type,
+  String _movementLabel(InventoryMovementType type) => switch (type) {
+    InventoryMovementType.entry => 'Entrada',
+    InventoryMovementType.exit => 'Salida',
+    InventoryMovementType.positiveAdjustment => 'Ajuste positivo',
+    InventoryMovementType.negativeAdjustment => 'Ajuste negativo',
+    InventoryMovementType.customerReturn => 'Devolución de cliente',
+    InventoryMovementType.supplierReturn => 'Devolución a proveedor',
   };
 
-  IconData _movementIcon(String type) => switch (type) {
-    'entry' || 'positive_adjustment' || 'customer_return' => Icons.south_west,
-    _ => Icons.north_east,
+  IconData _movementIcon(InventoryMovementType type) => switch (type) {
+    InventoryMovementType.entry ||
+    InventoryMovementType.positiveAdjustment ||
+    InventoryMovementType.customerReturn => Icons.south_west,
+    InventoryMovementType.exit ||
+    InventoryMovementType.negativeAdjustment ||
+    InventoryMovementType.supplierReturn => Icons.north_east,
   };
 }

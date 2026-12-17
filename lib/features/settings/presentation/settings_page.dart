@@ -1,9 +1,17 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:decimal/decimal.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:file_saver/file_saver.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/providers/database_provider.dart';
+import '../data/database_backup_service.dart';
+import '../data/database_export_service.dart';
 import 'providers/settings_providers.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -15,6 +23,10 @@ class SettingsPage extends ConsumerStatefulWidget {
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   String? _selectedCurrency;
+  bool _isExporting = false;
+  bool _isBackingUp = false;
+
+  bool get _isBusy => _isExporting || _isBackingUp;
 
   Future<void> _showCurrencyForm([Currency? currency]) async {
     var codeValue = currency?.code ?? '';
@@ -22,6 +34,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     var symbolValue = currency?.symbol ?? '';
     var digits = currency?.decimalDigits ?? 2;
     final formKey = GlobalKey<FormState>();
+
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -104,9 +117,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
       ),
     );
+
     if (result == true) {
       try {
         final repository = ref.read(currencyRepositoryProvider);
+
         if (currency == null) {
           await repository.create(
             code: codeValue,
@@ -114,7 +129,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             symbol: symbolValue,
             decimalDigits: digits,
           );
+
           final currencies = await repository.watchAll().first;
+
           if (currencies.where((c) => c.isBase).isEmpty) {
             await repository.setBaseCurrency(codeValue);
           }
@@ -126,7 +143,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             decimalDigits: digits,
           );
         }
+
         if (!mounted) return;
+
         _message(
           currency == null ? 'Moneda registrada.' : 'Moneda actualizada.',
         );
@@ -139,7 +158,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Future<void> _setBase(Currency currency) async {
     try {
       await ref.read(currencyRepositoryProvider).setBaseCurrency(currency.code);
-      if (mounted) _message('${currency.code} es ahora la moneda base.');
+
+      if (mounted) {
+        _message('${currency.code} es ahora la moneda base.');
+      }
     } catch (error) {
       if (mounted) _message(_cleanError(error), isError: true);
     }
@@ -159,6 +181,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     var rateValue = '';
     DateTime effectiveAt = DateTime.now();
     final formKey = GlobalKey<FormState>();
+
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -186,6 +209,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       final value = Decimal.tryParse(
                         (v ?? '').trim().replaceAll(',', '.'),
                       );
+
                       return value == null || value <= Decimal.zero
                           ? 'Introduce una tasa mayor que cero.'
                           : null;
@@ -206,6 +230,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         firstDate: DateTime(2000),
                         lastDate: DateTime(2100),
                       );
+
                       if (selected != null) {
                         setDialogState(
                           () => effectiveAt = DateTime(
@@ -238,6 +263,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
       ),
     );
+
     if (result == true) {
       try {
         await ref
@@ -247,9 +273,126 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               rateToBase: Decimal.parse(rateValue.trim().replaceAll(',', '.')),
               effectiveAt: effectiveAt,
             );
+
         if (mounted) _message('Tasa registrada.');
       } catch (error) {
         if (mounted) _message(_cleanError(error), isError: true);
+      }
+    }
+  }
+
+  Future<void> _exportData() async {
+    if (_isBusy) return;
+
+    setState(() => _isExporting = true);
+
+    try {
+      final database = ref.read(appDatabaseProvider);
+      final exportService = DatabaseExportService(database);
+
+      final jsonContent = await exportService.createJsonExport();
+
+      if (!mounted) return;
+
+      final now = DateTime.now();
+      final fileName =
+          'gestion_comercial_${DateFormat('yyyyMMdd_HHmmss').format(now)}';
+
+      final savedPath = await FileSaver.instance.saveAs(
+        name: fileName,
+        bytes: Uint8List.fromList(utf8.encode(jsonContent)),
+        fileExtension: 'json',
+        mimeType: MimeType.custom,
+        customMimeType: 'application/json',
+        dialogTitle: 'Guardar exportación de datos',
+      );
+
+      if (!mounted) return;
+
+      if (savedPath == null || savedPath.trim().isEmpty) {
+        return;
+      }
+
+      _message('Exportación guardada correctamente.');
+    } catch (error) {
+      if (mounted) {
+        _message(
+          'No se pudo exportar la información: ${_cleanError(error)}',
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
+  }
+
+  Future<void> _backupDatabase() async {
+    if (_isBusy) return;
+
+    setState(() => _isBackingUp = true);
+
+    File? temporaryBackup;
+    Object? cleanupError;
+
+    try {
+      final database = ref.read(appDatabaseProvider);
+      final backupService = DatabaseBackupService(database);
+
+      temporaryBackup = await backupService.createBackupFile();
+
+      if (!mounted) return;
+
+      final now = DateTime.now();
+      final fileName =
+          'gestion_comercial_respaldo_${DateFormat('yyyyMMdd_HHmmss').format(now)}';
+
+      final savedLocation = await FileSaver.instance.saveAs(
+        name: fileName,
+        filePath: temporaryBackup.path,
+        fileExtension: 'sqlite',
+        mimeType: MimeType.custom,
+        customMimeType: 'application/vnd.sqlite3',
+        dialogTitle: 'Guardar respaldo de base de datos',
+      );
+
+      if (!mounted) return;
+
+      if (savedLocation == null || savedLocation.trim().isEmpty) {
+        _message('Guardado del respaldo cancelado.');
+        return;
+      }
+
+      _message('Respaldo de base de datos guardado correctamente.');
+    } catch (error) {
+      if (mounted) {
+        _message(
+          'No se pudo crear el respaldo: ${_cleanError(error)}',
+          isError: true,
+        );
+      }
+    } finally {
+      if (temporaryBackup != null) {
+        try {
+          if (await temporaryBackup.exists()) {
+            await temporaryBackup.delete();
+          }
+        } catch (error) {
+          cleanupError = error;
+        }
+      }
+
+      if (mounted) {
+        setState(() => _isBackingUp = false);
+
+        if (cleanupError != null) {
+          _message(
+            'No se pudo eliminar el archivo temporal del respaldo: '
+            '${_cleanError(cleanupError)}',
+            isError: true,
+          );
+        }
       }
     }
   }
@@ -271,6 +414,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final currenciesAsync = ref.watch(settingsCurrenciesProvider);
+
     return Scaffold(
       body: currenciesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -278,11 +422,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             Center(child: Text('No se pudieron cargar las monedas: $error')),
         data: (currencies) {
           final active = currencies.where((c) => c.isActive).toList();
+
           Currency? selected;
+
           for (final currency in active) {
             if (currency.code == _selectedCurrency) selected = currency;
           }
+
           selected ??= active.isNotEmpty ? active.first : null;
+
           return ListView(
             padding: const EdgeInsets.all(24),
             children: [
@@ -414,9 +562,99 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 )
               else
                 _ratesPanel(selected),
+              const SizedBox(height: 24),
+              _exportSection(),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _exportSection() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.file_download_outlined),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Exportación de datos',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Genera un archivo JSON con los registros de todas las tablas '
+              'de la aplicación. Podrás elegir dónde guardarlo.',
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'La exportación no modifica ni elimina información de la base de datos.',
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _isBusy ? null : _exportData,
+              icon: _isExporting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.save_alt),
+              label: Text(
+                _isExporting ? 'Generando exportación...' : 'Exportar datos',
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Divider(),
+            const SizedBox(height: 12),
+            const Row(
+              children: [
+                Icon(Icons.backup_outlined),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Respaldo de base de datos',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Crea una copia SQLite completa, incluyendo la estructura, '
+              'los índices y los mecanismos de protección de la base de datos. '
+              'Podrás elegir dónde guardarla.',
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'El proceso no modifica la base de datos activa. '
+              'Esta opción crea respaldos; no restaura copias.',
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _isBusy ? null : _backupDatabase,
+              icon: _isBackingUp
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.backup_outlined),
+              label: Text(
+                _isBackingUp ? 'Creando respaldo...' : 'Crear respaldo SQLite',
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -453,6 +691,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Widget _ratesPanel(Currency currency) {
     final ratesAsync = ref.watch(currencyRatesProvider(currency.code));
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -461,7 +700,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           children: [
             Row(
               children: [
-                Expanded(
+                const Expanded(
                   child: Text(
                     'Historial registrado',
                     style: TextStyle(fontWeight: FontWeight.w600),

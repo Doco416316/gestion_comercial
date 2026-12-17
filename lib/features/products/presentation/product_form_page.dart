@@ -2,13 +2,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
+import '../domain/entities/product.dart' as domain_product;
+import '../domain/errors/product_errors.dart';
+import '../domain/value_objects/product_draft.dart';
 import 'providers/product_providers.dart';
 
 class ProductFormPage extends ConsumerStatefulWidget {
   const ProductFormPage({this.product, super.key});
 
-  final Product? product;
+  final domain_product.Product? product;
 
   @override
   ConsumerState<ProductFormPage> createState() => _ProductFormPageState();
@@ -16,11 +18,13 @@ class ProductFormPage extends ConsumerStatefulWidget {
 
 class _ProductFormPageState extends ConsumerState<ProductFormPage> {
   final _formKey = GlobalKey<FormState>();
+
   late final TextEditingController _sku;
   late final TextEditingController _name;
   late final TextEditingController _category;
   late final TextEditingController _unit;
   late final TextEditingController _description;
+
   bool _trackInventory = true;
   bool _saving = false;
 
@@ -29,7 +33,9 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
   @override
   void initState() {
     super.initState();
+
     final product = widget.product;
+
     _sku = TextEditingController(text: product?.sku ?? '');
     _name = TextEditingController(text: product?.name ?? '');
     _category = TextEditingController(text: product?.category ?? '');
@@ -55,31 +61,30 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
 
   Future<void> _save() async {
     if (_saving || !_formKey.currentState!.validate()) return;
+
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
+
     try {
-      final repository = ref.read(productRepositoryProvider);
+      final draft = ProductDraft(
+        sku: _sku.text,
+        name: _name.text,
+        description: _optional(_description),
+        category: _optional(_category),
+        unit: _unit.text,
+        trackInventory: _trackInventory,
+      );
+
       if (_editing) {
-        await repository.updateProduct(
-          id: widget.product!.id,
-          sku: _sku.text,
-          name: _name.text,
-          description: _optional(_description),
-          category: _optional(_category),
-          unit: _unit.text,
-          trackInventory: _trackInventory,
-        );
+        await ref
+            .read(updateProductProvider)
+            .call(id: widget.product!.id, draft: draft);
       } else {
-        await repository.createProduct(
-          sku: _sku.text,
-          name: _name.text,
-          description: _optional(_description),
-          category: _optional(_category),
-          unit: _unit.text,
-          trackInventory: _trackInventory,
-        );
+        await ref.read(createProductProvider).call(draft);
       }
+
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -87,15 +92,15 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
           ),
         ),
       );
+
       context.pop();
     } catch (error) {
       if (!mounted) return;
-      final message = error is ArgumentError || error is StateError
-          ? error.toString().replaceFirst(
-              RegExp(r'^(Invalid argument\(s\): |Bad state: )'),
-              '',
-            )
+
+      final message = error is ProductDomainException
+          ? error.message
           : 'No se pudo guardar el producto.';
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(message),
@@ -103,7 +108,9 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() => _saving = false);
+      }
     }
   }
 
@@ -126,7 +133,8 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Define la información básica del artículo y su control de existencias.',
+                  'Define la información básica del artículo y su control '
+                  'de existencias.',
                 ),
                 const SizedBox(height: 24),
                 TextFormField(
@@ -187,10 +195,13 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Controlar existencias'),
                   subtitle: const Text(
-                    'Desactívalo para servicios o artículos sin control de stock.',
+                    'Desactívalo para servicios o artículos sin control '
+                    'de stock.',
                   ),
                   value: _trackInventory,
-                  onChanged: (value) => setState(() => _trackInventory = value),
+                  onChanged: (value) {
+                    setState(() => _trackInventory = value);
+                  },
                 ),
                 const SizedBox(height: 24),
                 Wrap(

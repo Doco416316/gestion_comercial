@@ -1,25 +1,25 @@
-import 'package:drift/drift.dart';
+﻿import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/providers/database_provider.dart';
+import '../../../inventory/presentation/providers/inventory_providers.dart';
+import '../../../customers/presentation/providers/customer_providers.dart';
 import '../../data/sales_repository.dart';
 
 final salesRepositoryProvider = Provider<SalesRepository>((ref) {
-  return SalesRepository(ref.watch(appDatabaseProvider));
+  return SalesRepository(
+    ref.watch(appDatabaseProvider),
+    inventoryMovementCorrection: ref.watch(inventoryRepositoryProvider),
+  );
 });
 
 final salesStreamProvider = StreamProvider<List<Sale>>((ref) {
   return ref.watch(salesRepositoryProvider).watchAll();
 });
 
-final salesCustomersProvider = StreamProvider<List<Customer>>((ref) {
-  final db = ref.watch(appDatabaseProvider);
-  return (db.select(db.customers)
-        ..where((row) => row.isActive.equals(true))
-        ..orderBy([(row) => OrderingTerm.asc(row.name)]))
-      .watch();
-});
+/// Clientes activos expuestos mediante la entidad de dominio.
+final salesCustomersProvider = domainCustomersStreamProvider(false);
 
 final salesProductsProvider = StreamProvider<List<Product>>((ref) {
   final db = ref.watch(appDatabaseProvider);
@@ -56,4 +56,11 @@ final salePaymentsProvider = StreamProvider.family<List<SalePayment>, String>((
   id,
 ) {
   return ref.watch(salesRepositoryProvider).watchPayments(id);
+});
+
+final saleRefundsProvider = StreamProvider.family<List<SaleRefund>, String>((
+  ref,
+  id,
+) {
+  return ref.watch(salesRepositoryProvider).watchRefunds(id);
 });

@@ -17,6 +17,7 @@ class SaleDetailPage extends ConsumerWidget {
     final saleAsync = ref.watch(saleByIdProvider(saleId));
     final detailsAsync = ref.watch(saleDetailsProvider(saleId));
     final paymentsAsync = ref.watch(salePaymentsProvider(saleId));
+    final refundsAsync = ref.watch(saleRefundsProvider(saleId));
     final customersAsync = ref.watch(salesCustomersProvider);
     final currenciesAsync = ref.watch(salesCurrenciesProvider);
 
@@ -38,15 +39,19 @@ class SaleDetailPage extends ConsumerWidget {
           if (sale == null) {
             return _message('La venta ya no existe.');
           }
+
           return currenciesAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, _) =>
                 _message('No se pudieron cargar las monedas: $error'),
             data: (currencies) {
-              final currency = currencies.where(
+              final matchingCurrency = currencies.where(
                 (item) => item.code == sale.currencyCode,
               );
-              final selectedCurrency = currency.isEmpty ? null : currency.first;
+              final selectedCurrency = matchingCurrency.isEmpty
+                  ? null
+                  : matchingCurrency.first;
+
               return customersAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) =>
@@ -60,6 +65,7 @@ class SaleDetailPage extends ConsumerWidget {
                             ? 'Sin cliente'
                             : 'Cliente no disponible')
                       : customer.first.name;
+
                   return detailsAsync.when(
                     loading: () =>
                         const Center(child: CircularProgressIndicator()),
@@ -70,14 +76,23 @@ class SaleDetailPage extends ConsumerWidget {
                           const Center(child: CircularProgressIndicator()),
                       error: (error, _) =>
                           _message('No se pudieron cargar los pagos: $error'),
-                      data: (payments) => _buildContent(
-                        context,
-                        ref,
-                        sale,
-                        details,
-                        payments,
-                        selectedCurrency,
-                        customerName,
+                      data: (payments) => refundsAsync.when(
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (error, _) => _message(
+                          'No se pudieron cargar las devoluciones: $error',
+                        ),
+                        data: (refunds) => _buildContent(
+                          context,
+                          ref,
+                          sale,
+                          details,
+                          payments,
+                          refunds,
+                          currencies,
+                          selectedCurrency,
+                          customerName,
+                        ),
                       ),
                     ),
                   );
@@ -96,6 +111,8 @@ class SaleDetailPage extends ConsumerWidget {
     Sale sale,
     List<SaleDetail> details,
     List<SalePayment> payments,
+    List<SaleRefund> refunds,
+    List<Currency> currencies,
     Currency? currency,
     String customerName,
   ) {
@@ -103,9 +120,22 @@ class SaleDetailPage extends ConsumerWidget {
       0,
       (total, payment) => total + payment.appliedAmountMinorUnits,
     );
-    final balance = sale.totalMinorUnits - paid;
+
+    final refunded = refunds.fold<int>(
+      0,
+      (total, refund) => total + refund.appliedAmountMinorUnits,
+    );
+
+    final refundable = paid - refunded;
+
+    // Una venta cancelada ya no tiene deuda cobrable.
+    final balance = sale.status == 'cancelled'
+        ? 0
+        : sale.totalMinorUnits - paid;
+
     final isDraft = sale.status == 'draft';
     final isConfirmed = sale.status == 'confirmed';
+    final isCancelled = sale.status == 'cancelled';
 
     return Center(
       child: ConstrainedBox(
@@ -143,6 +173,12 @@ class SaleDetailPage extends ConsumerWidget {
                     _InfoRow(label: 'Moneda', value: sale.currencyCode),
                     if (sale.notes?.isNotEmpty == true)
                       _InfoRow(label: 'Notas', value: sale.notes!),
+                    if (isCancelled &&
+                        sale.cancellationReason?.isNotEmpty == true)
+                      _InfoRow(
+                        label: 'Motivo',
+                        value: sale.cancellationReason!,
+                      ),
                   ],
                 ),
               ),
@@ -182,7 +218,10 @@ class SaleDetailPage extends ConsumerWidget {
                   child: ListTile(
                     title: Text(detail.productNameSnapshot),
                     subtitle: Text(
-                      '${detail.skuSnapshot} · ${_quantity(detail.quantityMilliUnits)} ${detail.unitSnapshot} × ${_money(detail.unitPriceMinorUnits, sale.currencyCode, currency)}',
+                      '${detail.skuSnapshot} · '
+                      '${_quantity(detail.quantityMilliUnits)} '
+                      '${detail.unitSnapshot} × '
+                      '${_money(detail.unitPriceMinorUnits, sale.currencyCode, currency)}',
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -239,7 +278,7 @@ class SaleDetailPage extends ConsumerWidget {
                     ),
                     const Divider(height: 24),
                     _AmountRow(
-                      label: 'Total',
+                      label: 'Total original',
                       value: _money(
                         sale.totalMinorUnits,
                         sale.currencyCode,
@@ -250,7 +289,7 @@ class SaleDetailPage extends ConsumerWidget {
                     if (isConfirmed) ...[
                       const Divider(height: 24),
                       _AmountRow(
-                        label: 'Pagado',
+                        label: 'Importe cobrado',
                         value: _money(paid, sale.currencyCode, currency),
                       ),
                       _AmountRow(
@@ -259,10 +298,29 @@ class SaleDetailPage extends ConsumerWidget {
                         emphasized: true,
                       ),
                     ],
+                    if (isCancelled) ...[
+                      const Divider(height: 24),
+                      _AmountRow(
+                        label: 'Importe recibido',
+                        value: _money(paid, sale.currencyCode, currency),
+                      ),
+                      _AmountRow(
+                        label: 'Importe devuelto',
+                        value: _money(refunded, sale.currencyCode, currency),
+                      ),
+                      const Divider(height: 12),
+                      _AmountRow(
+                        label: 'Pendiente de devolución',
+                        value: _money(refundable, sale.currencyCode, currency),
+                        emphasized: true,
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
+
+            // Historial de pagos.
             if (payments.isNotEmpty) ...[
               const SizedBox(height: 18),
               Text(
@@ -282,14 +340,57 @@ class SaleDetailPage extends ConsumerWidget {
                       ),
                     ),
                     subtitle: Text(
-                      '${_date(payment.paymentDate)} · ${payment.paymentMethod}',
+                      '${_date(payment.paymentDate)} · '
+                      '${payment.paymentMethod}',
                     ),
-                    trailing: Text(payment.currencyCode),
+                    trailing: Text(
+                      '${_formatMajor(payment.amountMinorUnits, _digitsFor(payment.currencyCode, currencies))} ${payment.currencyCode}',
+                      textAlign: TextAlign.end,
+                    ),
                   ),
                 ),
               ),
             ],
+
+            // Historial de devoluciones.
+            if (refunds.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Text(
+                'Devoluciones registradas',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              ...refunds.map(
+                (refund) => Card(
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.currency_exchange,
+                      color: Colors.orange,
+                    ),
+                    title: Text(
+                      _money(
+                        refund.appliedAmountMinorUnits,
+                        sale.currencyCode,
+                        currency,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${_date(refund.refundDate)} · '
+                      '${refund.refundMethod}'
+                      '${refund.reference?.isNotEmpty == true ? ' · ${refund.reference}' : ''}',
+                    ),
+                    trailing: Text(
+                      '${_formatMajor(refund.amountMinorUnits, _digitsFor(refund.currencyCode, currencies))} ${refund.currencyCode}',
+                      textAlign: TextAlign.end,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+
             const SizedBox(height: 20),
+
+            // Acciones de borradores.
             if (isDraft) ...[
               FilledButton.icon(
                 onPressed: details.isEmpty
@@ -304,7 +405,10 @@ class SaleDetailPage extends ConsumerWidget {
                 icon: const Icon(Icons.delete_outline),
                 label: const Text('Eliminar borrador'),
               ),
-            ] else if (isConfirmed) ...[
+            ],
+
+            // Acciones de ventas confirmadas.
+            if (isConfirmed) ...[
               if (balance > 0) ...[
                 FilledButton.icon(
                   onPressed: () =>
@@ -323,6 +427,34 @@ class SaleDetailPage extends ConsumerWidget {
                 ),
               ),
             ],
+
+            // Las devoluciones solo se registran en ventas canceladas.
+            if (isCancelled && refundable > 0) ...[
+              FilledButton.icon(
+                onPressed: currencies.isEmpty
+                    ? null
+                    : () => _registerRefund(context, ref, sale, currencies),
+                icon: const Icon(Icons.currency_exchange),
+                label: const Text('Registrar devolución'),
+              ),
+              if (currencies.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'No hay monedas activas disponibles para registrar '
+                    'la devolución.',
+                  ),
+                ),
+            ],
+
+            if (isCancelled && refundable == 0 && paid > 0)
+              const Card(
+                child: ListTile(
+                  leading: Icon(Icons.check_circle_outline),
+                  title: Text('Devolución completada'),
+                  subtitle: Text('Todo el importe recibido ya fue devuelto.'),
+                ),
+              ),
           ],
         ),
       ),
@@ -374,6 +506,7 @@ class SaleDetailPage extends ConsumerWidget {
         actionLabel: 'Confirmar',
       ),
     );
+
     if (payment == null || !context.mounted) {
       return;
     }
@@ -386,6 +519,7 @@ class SaleDetailPage extends ConsumerWidget {
             initialPaymentMinorUnits: payment.amountMinorUnits,
             initialPaymentMethod: payment.method,
           );
+
       if (context.mounted) {
         _snack(context, 'Venta confirmada correctamente.');
       }
@@ -412,6 +546,7 @@ class SaleDetailPage extends ConsumerWidget {
         actionLabel: 'Registrar abono',
       ),
     );
+
     if (payment == null || !context.mounted) {
       return;
     }
@@ -426,12 +561,67 @@ class SaleDetailPage extends ConsumerWidget {
             paymentDate: DateTime.now(),
             paymentMethod: payment.method,
           );
+
       if (context.mounted) {
         _snack(context, 'Abono registrado correctamente.');
       }
     } catch (error) {
       if (context.mounted) {
         _snack(context, 'No se pudo registrar el abono: $error');
+      }
+    }
+  }
+
+  Future<void> _registerRefund(
+    BuildContext context,
+    WidgetRef ref,
+    Sale sale,
+    List<Currency> currencies,
+  ) async {
+    if (currencies.isEmpty) {
+      _snack(context, 'No hay monedas activas disponibles.');
+      return;
+    }
+
+    final matchingCurrency = currencies.where(
+      (item) => item.code == sale.currencyCode,
+    );
+
+    final initialCurrencyCode = matchingCurrency.isNotEmpty
+        ? matchingCurrency.first.code
+        : currencies.first.code;
+
+    final refund = await showDialog<_RefundEntry>(
+      context: context,
+      builder: (_) => _RefundEntryDialog(
+        currencies: currencies,
+        initialCurrencyCode: initialCurrencyCode,
+      ),
+    );
+
+    if (refund == null || !context.mounted) {
+      return;
+    }
+
+    try {
+      await ref
+          .read(salesRepositoryProvider)
+          .registerRefund(
+            saleId: sale.id,
+            amountMinorUnits: refund.amountMinorUnits,
+            currencyCode: refund.currencyCode,
+            refundDate: DateTime.now(),
+            refundMethod: refund.method,
+            reference: refund.reference,
+            notes: refund.notes,
+          );
+
+      if (context.mounted) {
+        _snack(context, 'Devolución registrada correctamente.');
+      }
+    } catch (error) {
+      if (context.mounted) {
+        _snack(context, 'No se pudo registrar la devolución: $error');
       }
     }
   }
@@ -543,9 +733,11 @@ class SaleDetailPage extends ConsumerWidget {
         ],
       ),
     );
+
     if (confirmed != true || !context.mounted) {
       return;
     }
+
     try {
       await ref.read(salesRepositoryProvider).deleteDraft(sale.id);
       if (context.mounted) {
@@ -569,6 +761,22 @@ class _PaymentEntry {
 
   final int amountMinorUnits;
   final String method;
+}
+
+class _RefundEntry {
+  const _RefundEntry({
+    required this.amountMinorUnits,
+    required this.currencyCode,
+    required this.method,
+    this.reference,
+    this.notes,
+  });
+
+  final int amountMinorUnits;
+  final String currencyCode;
+  final String method;
+  final String? reference;
+  final String? notes;
 }
 
 class _PaymentEntryDialog extends StatefulWidget {
@@ -656,12 +864,209 @@ class _PaymentEntryDialogState extends State<_PaymentEntryDialog> {
     try {
       final amount = _parseMinor(_amountController.text, widget.digits);
       final method = _methodController.text.trim();
+
       if (amount < 0 || method.isEmpty) {
         throw const FormatException('El importe y el método son obligatorios.');
       }
+
       Navigator.pop(
         context,
         _PaymentEntry(amountMinorUnits: amount, method: method),
+      );
+    } catch (error) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Datos no válidos: $error')));
+    }
+  }
+}
+
+class _RefundEntryDialog extends StatefulWidget {
+  const _RefundEntryDialog({
+    required this.currencies,
+    required this.initialCurrencyCode,
+  });
+
+  final List<Currency> currencies;
+  final String initialCurrencyCode;
+
+  @override
+  State<_RefundEntryDialog> createState() => _RefundEntryDialogState();
+}
+
+class _RefundEntryDialogState extends State<_RefundEntryDialog> {
+  late final TextEditingController _amountController;
+  late final TextEditingController _methodController;
+  late final TextEditingController _referenceController;
+  late final TextEditingController _notesController;
+
+  late String _currencyCode;
+
+  Currency get _selectedCurrency => widget.currencies.firstWhere(
+    (currency) => currency.code == _currencyCode,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+
+    _currencyCode = widget.initialCurrencyCode;
+    final currency = widget.currencies.firstWhere(
+      (item) => item.code == _currencyCode,
+    );
+
+    _amountController = TextEditingController(
+      text: _formatMajor(0, currency.decimalDigits),
+    );
+    _methodController = TextEditingController(text: 'cash');
+    _referenceController = TextEditingController();
+    _notesController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _methodController.dispose();
+    _referenceController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Registrar devolución'),
+    content: SizedBox(
+      width: 440,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Registra el importe realmente devuelto. '
+              'La conversión a la moneda de la venta se calculará '
+              'con la tasa histórica correspondiente.',
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              initialValue: _currencyCode,
+              decoration: const InputDecoration(
+                labelText: 'Moneda de devolución',
+                border: OutlineInputBorder(),
+              ),
+              items: widget.currencies
+                  .map(
+                    (currency) => DropdownMenuItem<String>(
+                      value: currency.code,
+                      child: Text('${currency.code} · ${currency.name}'),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value == null) return;
+
+                final nextCurrency = widget.currencies.firstWhere(
+                  (item) => item.code == value,
+                );
+
+                setState(() {
+                  _currencyCode = value;
+                  _amountController.text = _formatMajor(
+                    0,
+                    nextCurrency.decimalDigits,
+                  );
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _amountController,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: 'Importe devuelto (${_selectedCurrency.code})',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _methodController,
+              maxLength: 40,
+              decoration: const InputDecoration(
+                labelText: 'Método de devolución',
+                hintText: 'cash, transfer, card...',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _referenceController,
+              decoration: const InputDecoration(
+                labelText: 'Referencia (opcional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notesController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Notas (opcional)',
+                border: OutlineInputBorder(),
+                alignLabelWithHint: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        onPressed: _submit,
+        child: const Text('Registrar devolución'),
+      ),
+    ],
+  );
+
+  void _submit() {
+    try {
+      final amount = _parseMinor(
+        _amountController.text,
+        _selectedCurrency.decimalDigits,
+      );
+
+      final method = _methodController.text.trim();
+      final reference = _referenceController.text.trim();
+      final notes = _notesController.text.trim();
+
+      if (amount <= 0) {
+        throw const FormatException('El importe debe ser mayor que cero.');
+      }
+
+      if (method.isEmpty) {
+        throw const FormatException('El método de devolución es obligatorio.');
+      }
+
+      if (method.length > 40) {
+        throw const FormatException(
+          'El método no puede superar los 40 caracteres.',
+        );
+      }
+
+      Navigator.pop(
+        context,
+        _RefundEntry(
+          amountMinorUnits: amount,
+          currencyCode: _currencyCode,
+          method: method,
+          reference: reference.isEmpty ? null : reference,
+          notes: notes.isEmpty ? null : notes,
+        ),
       );
     } catch (error) {
       ScaffoldMessenger.of(context)
@@ -682,6 +1087,7 @@ class _StatusChip extends StatelessWidget {
       'cancelled' => ('Cancelada', Colors.red),
       _ => ('Borrador', Colors.orange),
     };
+
     return Chip(
       label: Text(label),
       backgroundColor: color.withValues(alpha: 0.12),
@@ -755,10 +1161,12 @@ class _AmountRow extends StatelessWidget {
 
 int _parseMinor(String value, int digits) {
   final parsed = Decimal.parse(value.trim().replaceAll(',', '.'));
+
   var factor = 1;
   for (var i = 0; i < digits; i++) {
     factor *= 10;
   }
+
   return (parsed * Decimal.fromInt(factor)).round().toBigInt().toInt();
 }
 
@@ -767,8 +1175,10 @@ String _formatMajor(int minor, int digits) {
   for (var i = 0; i < digits; i++) {
     factor *= 10;
   }
+
   final whole = minor ~/ factor;
   final fraction = (minor % factor).toString().padLeft(digits, '0');
+
   return digits == 0 ? '$whole' : '$whole.$fraction';
 }
 
@@ -777,13 +1187,21 @@ String _money(int amount, String code, Currency? currency) {
   return '${currency?.symbol ?? code} ${_formatMajor(amount, digits)}';
 }
 
+int _digitsFor(String code, List<Currency> currencies) {
+  final matches = currencies.where((item) => item.code == code);
+  return matches.isEmpty ? 2 : matches.first.decimalDigits;
+}
+
 String _quantity(int milli) {
   final whole = milli ~/ 1000;
   final fraction = (milli % 1000).toString().padLeft(3, '0');
+
   return fraction == '000'
       ? '$whole'
       : '$whole.${fraction.replaceFirst(RegExp(r'0+$'), '')}';
 }
 
 String _date(DateTime value) =>
-    '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
+    '${value.day.toString().padLeft(2, '0')}/'
+    '${value.month.toString().padLeft(2, '0')}/'
+    '${value.year}';
