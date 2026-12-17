@@ -1,4 +1,3 @@
-
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -125,9 +124,7 @@ void main() {
     return saleId;
   }
 
-  Future<String> createPurchase({
-    int totalMinorUnits = 10000,
-  }) async {
+  Future<String> createPurchase({int totalMinorUnits = 10000}) async {
     final supplierId = await supplierRepository.createSupplier(
       name: 'Proveedor de prueba',
     );
@@ -153,22 +150,22 @@ void main() {
   }
 
   group('FinancialSummaryRepository', () {
-    test('rechaza un período cuya fecha inicial es posterior a la final', () async {
-      await expectLater(
-        summaryRepository.getSummary(
-          startDate: DateTime(2026, 1, 16),
-          endDate: DateTime(2026, 1, 15),
-        ),
-        throwsArgumentError,
-      );
-    });
+    test(
+      'rechaza un período cuya fecha inicial es posterior a la final',
+      () async {
+        await expectLater(
+          summaryRepository.getSummary(
+            startDate: DateTime(2026, 1, 16),
+            endDate: DateTime(2026, 1, 15),
+          ),
+          throwsArgumentError,
+        );
+      },
+    );
 
     test('rechaza la consulta cuando no existe moneda base', () async {
       await expectLater(
-        summaryRepository.getSummary(
-          startDate: startDate,
-          endDate: endDate,
-        ),
+        summaryRepository.getSummary(startDate: startDate, endDate: endDate),
         throwsStateError,
       );
     });
@@ -296,9 +293,7 @@ void main() {
       () async {
         await insertBaseCurrency();
 
-        final purchaseId = await createPurchase(
-          totalMinorUnits: 15000,
-        );
+        final purchaseId = await createPurchase(totalMinorUnits: 15000);
 
         await supplierPaymentRepository.registerPayment(
           purchaseId: purchaseId,

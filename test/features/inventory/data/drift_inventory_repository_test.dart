@@ -1,4 +1,3 @@
-
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,7 +17,9 @@ void main() {
     repository = DriftInventoryRepository(database);
     productId = 'producto-001';
 
-    await database.into(database.products).insert(
+    await database
+        .into(database.products)
+        .insert(
           ProductsCompanion.insert(
             id: productId,
             sku: 'PROD-001',
@@ -153,8 +154,7 @@ void main() {
     expect(await repository.getStock(productId), 0);
   });
 
-  test('Rechaza movimientos si el producto no controla inventario',
-      () async {
+  test('Rechaza movimientos si el producto no controla inventario', () async {
     await (database.update(database.products)
           ..where((table) => table.id.equals(productId)))
         .write(const ProductsCompanion(trackInventory: Value(false)));
@@ -211,10 +211,7 @@ void main() {
     expect(history, hasLength(2));
     expect(
       history.map((movement) => movement.movementType),
-      containsAll([
-        InventoryMovementType.entry,
-        InventoryMovementType.exit,
-      ]),
+      containsAll([InventoryMovementType.entry, InventoryMovementType.exit]),
     );
   });
 
@@ -233,31 +230,37 @@ void main() {
     await expectation;
   });
 
-  test('watchInventory excluye productos inactivos y sin seguimiento',
-      () async {
-    await database.into(database.products).insert(
-          ProductsCompanion.insert(
-            id: 'producto-002',
-            sku: 'PROD-002',
-            name: 'Producto inactivo',
-            isActive: const Value(false),
-          ),
-        );
+  test(
+    'watchInventory excluye productos inactivos y sin seguimiento',
+    () async {
+      await database
+          .into(database.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: 'producto-002',
+              sku: 'PROD-002',
+              name: 'Producto inactivo',
+              isActive: const Value(false),
+            ),
+          );
 
-    await database.into(database.products).insert(
-          ProductsCompanion.insert(
-            id: 'producto-003',
-            sku: 'PROD-003',
-            name: 'Producto sin seguimiento',
-            trackInventory: const Value(false),
-          ),
-        );
+      await database
+          .into(database.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: 'producto-003',
+              sku: 'PROD-003',
+              name: 'Producto sin seguimiento',
+              trackInventory: const Value(false),
+            ),
+          );
 
-    final inventory = await repository.watchInventory().first;
+      final inventory = await repository.watchInventory().first;
 
-    expect(inventory, hasLength(1));
-    expect(inventory.single.product.id, productId);
-  });
+      expect(inventory, hasLength(1));
+      expect(inventory.single.product.id, productId);
+    },
+  );
 
   test('watchInventory actualiza las existencias', () async {
     final expectation = expectLater(
@@ -286,26 +289,28 @@ void main() {
     await expectation;
   });
 
-  test('watchRecentMovements devuelve movimiento y producto asociados',
-      () async {
-    await repository.registerMovement(
-      productId: productId,
-      movementType: InventoryMovementType.entry,
-      quantityMilliUnits: 5000,
-      reason: 'Compra inicial',
-    );
+  test(
+    'watchRecentMovements devuelve movimiento y producto asociados',
+    () async {
+      await repository.registerMovement(
+        productId: productId,
+        movementType: InventoryMovementType.entry,
+        quantityMilliUnits: 5000,
+        reason: 'Compra inicial',
+      );
 
-    final movements = await repository.watchRecentMovements().first;
+      final movements = await repository.watchRecentMovements().first;
 
-    expect(movements, hasLength(1));
-    expect(movements.single.product.id, productId);
-    expect(movements.single.product.name, 'Producto de prueba');
-    expect(
-      movements.single.movement.movementType,
-      InventoryMovementType.entry,
-    );
-    expect(movements.single.movement.reason, 'Compra inicial');
-  });
+      expect(movements, hasLength(1));
+      expect(movements.single.product.id, productId);
+      expect(movements.single.product.name, 'Producto de prueba');
+      expect(
+        movements.single.movement.movementType,
+        InventoryMovementType.entry,
+      );
+      expect(movements.single.movement.reason, 'Compra inicial');
+    },
+  );
 
   test('watchRecentMovements respeta el límite solicitado', () async {
     for (var i = 0; i < 3; i++) {
@@ -480,8 +485,7 @@ void main() {
     );
   });
 
-  test('correctMovementInTransaction respeta la transacción externa',
-      () async {
+  test('correctMovementInTransaction respeta la transacción externa', () async {
     final originalId = await repository.registerMovement(
       productId: productId,
       movementType: InventoryMovementType.entry,

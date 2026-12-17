@@ -1,4 +1,3 @@
-
 import '../../domain/repositories/product_repository.dart';
 
 class SetProductActive {
@@ -6,10 +5,7 @@ class SetProductActive {
 
   final ProductRepository _repository;
 
-  Future<void> call({
-    required String productId,
-    required bool active,
-  }) {
+  Future<void> call({required String productId, required bool active}) {
     return _repository.setActive(productId, active);
   }
 }

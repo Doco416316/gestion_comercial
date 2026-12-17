@@ -9,7 +9,8 @@ import 'package:gestion_comercial/features/customers/domain/enums/customer_type.
 import 'package:gestion_comercial/features/customers/presentation/providers/customer_providers.dart';
 import 'package:gestion_comercial/features/dashboard/presentation/dashboard_page.dart';
 import 'package:gestion_comercial/features/inventory/domain/entities/inventory_stock.dart';
-import 'package:gestion_comercial/features/products/domain/entities/product.dart' as domain_product;
+import 'package:gestion_comercial/features/products/domain/entities/product.dart'
+    as domain_product;
 import 'package:gestion_comercial/features/inventory/presentation/providers/inventory_providers.dart';
 import 'package:gestion_comercial/features/products/presentation/providers/product_providers.dart';
 import 'package:gestion_comercial/features/purchases/presentation/providers/purchase_providers.dart';
@@ -33,8 +34,14 @@ void main() {
         ],
         inventory: [
           InventoryStock(product: _domainProduct('I1'), quantityMilliUnits: 0),
-          InventoryStock(product: _domainProduct('I2'), quantityMilliUnits: -1000),
-          InventoryStock(product: _domainProduct('I3'), quantityMilliUnits: 5000),
+          InventoryStock(
+            product: _domainProduct('I2'),
+            quantityMilliUnits: -1000,
+          ),
+          InventoryStock(
+            product: _domainProduct('I3'),
+            quantityMilliUnits: 5000,
+          ),
         ],
         sales: [
           _sale('V1', 'confirmed'),
@@ -129,9 +136,8 @@ void main() {
       (tester) async {
         await _pumpDashboard(
           tester,
-          customerStream: () => Stream<List<Customer>>.error(
-  StateError('Error de prueba'),
-),
+          customerStream: () =>
+              Stream<List<Customer>>.error(StateError('Error de prueba')),
         );
 
         await tester.pumpAndSettle();

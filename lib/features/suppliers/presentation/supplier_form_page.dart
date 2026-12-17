@@ -1,4 +1,3 @@
-﻿
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -138,9 +137,8 @@ class _SupplierFormPageState extends ConsumerState<SupplierFormPage> {
               children: [
                 Text(
                   _editing ? 'Editar proveedor' : 'Nuevo proveedor',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
                 const Text('Datos de contacto y fiscales del proveedor.'),
@@ -153,8 +151,7 @@ class _SupplierFormPageState extends ConsumerState<SupplierFormPage> {
                   ),
                   textCapitalization: TextCapitalization.words,
                   maxLength: 150,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty
+                  validator: (value) => value == null || value.trim().isEmpty
                       ? 'El nombre es obligatorio.'
                       : value.trim().length > 150
                       ? 'El nombre no puede superar los 150 caracteres.'
@@ -221,9 +218,7 @@ class _SupplierFormPageState extends ConsumerState<SupplierFormPage> {
                           ? const SizedBox(
                               width: 18,
                               height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
+                              child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.save_outlined),
                       label: Text(

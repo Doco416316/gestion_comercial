@@ -42,7 +42,9 @@ void main() {
         symbol: 'CUP',
       );
 
-      await database.into(database.products).insert(
+      await database
+          .into(database.products)
+          .insert(
             ProductsCompanion.insert(
               id: 'product-backup-1',
               sku: 'BKP-001',
@@ -50,7 +52,9 @@ void main() {
             ),
           );
 
-      await database.into(database.productPrices).insert(
+      await database
+          .into(database.productPrices)
+          .insert(
             ProductPricesCompanion.insert(
               productId: 'product-backup-1',
               currencyCode: 'CUP',
@@ -73,10 +77,7 @@ void main() {
           backupDatabase.select('PRAGMA integrity_check').single.values.first,
           'ok',
         );
-        expect(
-          backupDatabase.select('PRAGMA foreign_key_check'),
-          isEmpty,
-        );
+        expect(backupDatabase.select('PRAGMA foreign_key_check'), isEmpty);
         expect(
           backupDatabase.select('PRAGMA user_version').single['user_version'],
           database.schemaVersion,

@@ -12,9 +12,7 @@ abstract interface class InventoryRepository {
   Stream<List<InventoryStock>> watchInventory();
 
   /// Observa los movimientos recientes.
-  Stream<List<InventoryMovementEntry>> watchRecentMovements({
-    int limit = 100,
-  });
+  Stream<List<InventoryMovementEntry>> watchRecentMovements({int limit = 100});
 
   /// Obtiene las existencias actuales de un producto.
   ///

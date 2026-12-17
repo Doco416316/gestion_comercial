@@ -24,14 +24,17 @@ void main() {
       expect(repository.watchInventoryCalled, isTrue);
     });
 
-    test('WatchRecentInventoryMovements forwards the requested limit', () async {
-      final result = await WatchRecentInventoryMovements(repository)(
-        limit: 25,
-      ).first;
+    test(
+      'WatchRecentInventoryMovements forwards the requested limit',
+      () async {
+        final result = await WatchRecentInventoryMovements(repository)(
+          limit: 25,
+        ).first;
 
-      expect(result, isEmpty);
-      expect(repository.requestedLimit, 25);
-    });
+        expect(result, isEmpty);
+        expect(repository.requestedLimit, 25);
+      },
+    );
 
     test('GetInventoryStock forwards the product identifier', () async {
       final result = await GetInventoryStock(repository)('product-001');
@@ -41,22 +44,23 @@ void main() {
     });
 
     test('WatchInventoryStock forwards the product identifier', () async {
-      final result = await WatchInventoryStock(repository)(
-        'product-002',
-      ).first;
+      final result = await WatchInventoryStock(repository)('product-002').first;
 
       expect(result, 1250);
       expect(repository.requestedProductId, 'product-002');
     });
 
-    test('GetInventoryMovementHistory forwards the product identifier', () async {
-      final result = await GetInventoryMovementHistory(repository)(
-        'product-003',
-      );
+    test(
+      'GetInventoryMovementHistory forwards the product identifier',
+      () async {
+        final result = await GetInventoryMovementHistory(repository)(
+          'product-003',
+        );
 
-      expect(result, isEmpty);
-      expect(repository.requestedProductId, 'product-003');
-    });
+        expect(result, isEmpty);
+        expect(repository.requestedProductId, 'product-003');
+      },
+    );
   });
 }
 
@@ -72,9 +76,7 @@ class _FakeInventoryRepository implements InventoryRepository {
   }
 
   @override
-  Stream<List<InventoryMovementEntry>> watchRecentMovements({
-    int limit = 100,
-  }) {
+  Stream<List<InventoryMovementEntry>> watchRecentMovements({int limit = 100}) {
     requestedLimit = limit;
     return Stream.value(<InventoryMovementEntry>[]);
   }

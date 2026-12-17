@@ -1,4 +1,3 @@
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gestion_comercial/features/products/application/queries/get_product_by_id.dart';
 import 'package:gestion_comercial/features/products/application/queries/get_product_by_sku.dart';
@@ -52,10 +51,7 @@ void main() {
   );
 
   ProductDraft createDraft() {
-    return ProductDraft(
-      sku: 'sku-001',
-      name: 'Producto de prueba',
-    );
+    return ProductDraft(sku: 'sku-001', name: 'Producto de prueba');
   }
 
   setUp(() {
@@ -82,10 +78,7 @@ void main() {
       final draft = createDraft();
       final useCase = UpdateProduct(repository);
 
-      await useCase.call(
-        id: 'product-1',
-        draft: draft,
-      );
+      await useCase.call(id: 'product-1', draft: draft);
 
       expect(repository.updatedProductId, 'product-1');
       expect(repository.updatedDraft, same(draft));
@@ -96,10 +89,7 @@ void main() {
     test('delega la activación del producto', () async {
       final useCase = SetProductActive(repository);
 
-      await useCase.call(
-        productId: 'product-1',
-        active: true,
-      );
+      await useCase.call(productId: 'product-1', active: true);
 
       expect(repository.activeProductId, 'product-1');
       expect(repository.activeValue, isTrue);
@@ -108,10 +98,7 @@ void main() {
     test('delega la desactivación del producto', () async {
       final useCase = SetProductActive(repository);
 
-      await useCase.call(
-        productId: 'product-1',
-        active: false,
-      );
+      await useCase.call(productId: 'product-1', active: false);
 
       expect(repository.activeProductId, 'product-1');
       expect(repository.activeValue, isFalse);
@@ -204,9 +191,7 @@ void main() {
     test('incluye productos inactivos cuando se solicita', () async {
       final useCase = WatchProducts(repository);
 
-      final result = await useCase
-          .call(includeInactive: true)
-          .first;
+      final result = await useCase.call(includeInactive: true).first;
 
       expect(result, [product, inactiveProduct]);
       expect(repository.includeInactive, isTrue);
@@ -252,10 +237,7 @@ void main() {
 }
 
 class FakeProductRepository implements ProductRepository {
-  FakeProductRepository({
-    required this.products,
-    required this.prices,
-  });
+  FakeProductRepository({required this.products, required this.prices});
 
   final List<Product> products;
   final List<ProductPrice> prices;
@@ -298,15 +280,11 @@ class FakeProductRepository implements ProductRepository {
 
   @override
   Stream<List<Product>> watchActiveProducts() {
-    return Stream.value(
-      products.where((product) => product.isActive).toList(),
-    );
+    return Stream.value(products.where((product) => product.isActive).toList());
   }
 
   @override
-  Stream<List<Product>> watchAll({
-    bool includeInactive = false,
-  }) {
+  Stream<List<Product>> watchAll({bool includeInactive = false}) {
     this.includeInactive = includeInactive;
 
     final result = includeInactive
@@ -358,8 +336,7 @@ class FakeProductRepository implements ProductRepository {
     searchedPriceCurrencyCode = currencyCode;
 
     for (final price in prices) {
-      if (price.productId == productId &&
-          price.currencyCode == currencyCode) {
+      if (price.productId == productId && price.currencyCode == currencyCode) {
         return price;
       }
     }

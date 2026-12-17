@@ -17,8 +17,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
   late DateTime _startDate;
   late DateTime _endDate;
 
-  SalesEvolutionGranularity _granularity =
-      SalesEvolutionGranularity.day;
+  SalesEvolutionGranularity _granularity = SalesEvolutionGranularity.day;
 
   @override
   void initState() {
@@ -32,16 +31,11 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     ref.invalidate(financialSummaryProvider(_selectedRange));
   }
 
-  FinancialSummaryDateRange get _selectedRange => (
-        start: _startDate,
-        end: _endDate,
-      );
+  FinancialSummaryDateRange get _selectedRange =>
+      (start: _startDate, end: _endDate);
 
-  SalesEvolutionParameters get _selectedEvolutionParameters => (
-        start: _startDate,
-        end: _endDate,
-        granularity: _granularity,
-      );
+  SalesEvolutionParameters get _selectedEvolutionParameters =>
+      (start: _startDate, end: _endDate, granularity: _granularity);
 
   Future<void> _selectStartDate() async {
     final selected = await showDatePicker(
@@ -54,11 +48,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
 
     if (selected != null && mounted) {
       setState(() {
-        _startDate = DateTime(
-          selected.year,
-          selected.month,
-          selected.day,
-        );
+        _startDate = DateTime(selected.year, selected.month, selected.day);
       });
     }
   }
@@ -74,19 +64,12 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
 
     if (selected != null && mounted) {
       setState(() {
-        _endDate = DateTime(
-          selected.year,
-          selected.month,
-          selected.day,
-        );
+        _endDate = DateTime(selected.year, selected.month, selected.day);
       });
     }
   }
 
-  String _formatAmount(
-    int amountMinorUnits,
-    FinancialSummary summary,
-  ) {
+  String _formatAmount(int amountMinorUnits, FinancialSummary summary) {
     final decimalDigits = summary.baseCurrencyDecimalDigits;
     final factor = _minorUnitFactor(decimalDigits);
 
@@ -123,9 +106,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final summaryAsync = ref.watch(
-      financialSummaryProvider(_selectedRange),
-    );
+    final summaryAsync = ref.watch(financialSummaryProvider(_selectedRange));
 
     return Scaffold(
       body: ListView(
@@ -138,18 +119,10 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
           summaryAsync.when(
             loading: () => const Padding(
               padding: EdgeInsets.all(40),
-              child: Center(
-                child: CircularProgressIndicator(),
-              ),
+              child: Center(child: CircularProgressIndicator()),
             ),
-            error: (error, stackTrace) => _buildError(
-              context,
-              error,
-            ),
-            data: (summary) => _buildSummary(
-              context,
-              summary,
-            ),
+            error: (error, stackTrace) => _buildError(context, error),
+            data: (summary) => _buildSummary(context, summary),
           ),
           const SizedBox(height: 24),
           _buildSalesEvolution(context),
@@ -164,17 +137,15 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
       children: [
         Text(
           'Informes',
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+          style: Theme.of(context).textTheme.headlineSmall
+              ?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 6),
         Text(
           'Consulta las operaciones y la evolución comercial '
           'del período seleccionado.',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ],
     );
@@ -202,16 +173,12 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                 OutlinedButton.icon(
                   onPressed: _selectStartDate,
                   icon: const Icon(Icons.calendar_today_outlined),
-                  label: Text(
-                    'Desde: ${dateFormat.format(_startDate)}',
-                  ),
+                  label: Text('Desde: ${dateFormat.format(_startDate)}'),
                 ),
                 OutlinedButton.icon(
                   onPressed: _selectEndDate,
                   icon: const Icon(Icons.event_outlined),
-                  label: Text(
-                    'Hasta: ${dateFormat.format(_endDate)}',
-                  ),
+                  label: Text('Hasta: ${dateFormat.format(_endDate)}'),
                 ),
               ],
             ),
@@ -221,18 +188,14 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     );
   }
 
-  Widget _buildSummary(
-    BuildContext context,
-    FinancialSummary summary,
-  ) {
+  Widget _buildSummary(BuildContext context, FinancialSummary summary) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Indicadores financieros',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+          style: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 12),
         LayoutBuilder(
@@ -240,8 +203,8 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
             final width = constraints.maxWidth >= 900
                 ? 280.0
                 : constraints.maxWidth >= 600
-                    ? 240.0
-                    : constraints.maxWidth;
+                ? 240.0
+                : constraints.maxWidth;
 
             return Wrap(
               spacing: 12,
@@ -255,8 +218,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                       summary.salesTotalBaseMinorUnits,
                       summary,
                     ),
-                    subtitle:
-                        '${summary.confirmedSalesCount} operaciones',
+                    subtitle: '${summary.confirmedSalesCount} operaciones',
                     icon: Icons.point_of_sale_outlined,
                   ),
                 ),
@@ -268,8 +230,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                       summary.purchasesTotalBaseMinorUnits,
                       summary,
                     ),
-                    subtitle:
-                        '${summary.confirmedPurchasesCount} operaciones',
+                    subtitle: '${summary.confirmedPurchasesCount} operaciones',
                     icon: Icons.shopping_cart_outlined,
                   ),
                 ),
@@ -360,17 +321,15 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
       children: [
         Text(
           'Evolución de ventas',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+          style: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 6),
         Text(
           'Importes de ventas confirmadas, agrupados por período '
           'y convertidos a la moneda base.',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 12),
         _buildGranularitySelector(context),
@@ -379,19 +338,11 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
           loading: () => const Card(
             child: Padding(
               padding: EdgeInsets.all(40),
-              child: Center(
-                child: CircularProgressIndicator(),
-              ),
+              child: Center(child: CircularProgressIndicator()),
             ),
           ),
-          error: (error, stackTrace) => _buildEvolutionError(
-            context,
-            error,
-          ),
-          data: (evolution) => _buildEvolutionChart(
-            context,
-            evolution,
-          ),
+          error: (error, stackTrace) => _buildEvolutionError(context, error),
+          data: (evolution) => _buildEvolutionChart(context, evolution),
         ),
       ],
     );
@@ -439,10 +390,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     );
   }
 
-  Widget _buildEvolutionChart(
-    BuildContext context,
-    SalesEvolution evolution,
-  ) {
+  Widget _buildEvolutionChart(BuildContext context, SalesEvolution evolution) {
     final colorScheme = Theme.of(context).colorScheme;
 
     final maximumTotal = evolution.points.fold<int>(
@@ -452,8 +400,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
           : maximum,
     );
 
-    final dateFormat = evolution.granularity ==
-            SalesEvolutionGranularity.month
+    final dateFormat = evolution.granularity == SalesEvolutionGranularity.month
         ? DateFormat('MMM yy', 'es')
         : DateFormat('dd/MM');
 
@@ -464,20 +411,15 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              _formatEvolutionAmount(
-                evolution.totalBaseMinorUnits,
-                evolution,
-              ),
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              _formatEvolutionAmount(evolution.totalBaseMinorUnits, evolution),
+              style: Theme.of(context).textTheme.headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 4),
             Text(
               '${evolution.totalSalesCount} ventas confirmadas',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 20),
             if (maximumTotal == 0)
@@ -511,9 +453,8 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
             Text(
               'Cada barra representa el importe vendido en el período. '
               'El número superior indica la cantidad de operaciones.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colorScheme.onSurfaceVariant),
             ),
           ],
         ),
@@ -534,7 +475,8 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     return SizedBox(
       width: 64,
       child: Tooltip(
-        message: '${dateFormat.format(point.periodStart)}\n'
+        message:
+            '${dateFormat.format(point.periodStart)}\n'
             '${point.salesCount} ventas\n'
             '${point.totalBaseMinorUnits} unidades menores',
         child: Column(
@@ -574,37 +516,25 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     );
   }
 
-  Widget _buildEvolutionError(
-    BuildContext context,
-    Object error,
-  ) {
+  Widget _buildEvolutionError(BuildContext context, Object error) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            const Icon(
-              Icons.error_outline,
-              size: 40,
-              color: Colors.red,
-            ),
+            const Icon(Icons.error_outline, size: 40, color: Colors.red),
             const SizedBox(height: 12),
             const Text(
               'No se pudo cargar la evolución de ventas',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            Text(
-              error.toString(),
-              textAlign: TextAlign.center,
-            ),
+            Text(error.toString(), textAlign: TextAlign.center),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: () {
                 ref.invalidate(
-                  salesEvolutionProvider(
-                    _selectedEvolutionParameters,
-                  ),
+                  salesEvolutionProvider(_selectedEvolutionParameters),
                 );
               },
               icon: const Icon(Icons.refresh),
@@ -622,27 +552,18 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            const Icon(
-              Icons.error_outline,
-              size: 40,
-              color: Colors.red,
-            ),
+            const Icon(Icons.error_outline, size: 40, color: Colors.red),
             const SizedBox(height: 12),
             const Text(
               'No se pudo cargar el informe',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            Text(
-              error.toString(),
-              textAlign: TextAlign.center,
-            ),
+            Text(error.toString(), textAlign: TextAlign.center),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: () {
-                ref.invalidate(
-                  financialSummaryProvider(_selectedRange),
-                );
+                ref.invalidate(financialSummaryProvider(_selectedRange));
               },
               icon: const Icon(Icons.refresh),
               label: const Text('Reintentar'),
@@ -693,11 +614,9 @@ class _MetricCard extends StatelessWidget {
                   child: Text(
                     title,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: emphasized
-                              ? colorScheme.onPrimaryContainer
-                              : null,
-                        ),
+                      fontWeight: FontWeight.w600,
+                      color: emphasized ? colorScheme.onPrimaryContainer : null,
+                    ),
                   ),
                 ),
               ],
@@ -706,18 +625,13 @@ class _MetricCard extends StatelessWidget {
             Text(
               value,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: emphasized
-                        ? colorScheme.onPrimaryContainer
-                        : null,
-                  ),
+                fontWeight: FontWeight.bold,
+                color: emphasized ? colorScheme.onPrimaryContainer : null,
+              ),
             ),
             if (subtitle != null) ...[
               const SizedBox(height: 6),
-              Text(
-                subtitle!,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
             ],
           ],
         ),

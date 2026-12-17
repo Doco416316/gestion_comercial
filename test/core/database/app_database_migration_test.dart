@@ -1602,7 +1602,6 @@ void main() {
         throwsA(anything),
       );
 
-
       // SQLite no debe aceptar REAL en el importe recibido.
       await expectLater(
         database.customStatement('''
@@ -1653,7 +1652,6 @@ void main() {
         '''),
         throwsA(anything),
       );
-
 
       // El pago válido debe conservarse y los rechazados no deben insertarse.
       final payments = await database.customSelect('''
@@ -2279,7 +2277,7 @@ void main() {
     },
   );
 
-    test('migra el historial de devoluciones de la versión 19 a la 22', () async {
+  test('migra el historial de devoluciones de la versión 19 a la 22', () async {
     final temporaryDirectory = await Directory.systemTemp.createTemp(
       'sale_refunds_migration_test_',
     );
@@ -2428,10 +2426,7 @@ void main() {
         WHERE id = 'sale-v19'
       ''').getSingle();
 
-      expect(
-        saleAfterRejectedRefund.read<String>('status'),
-        'confirmed',
-      );
+      expect(saleAfterRejectedRefund.read<String>('status'), 'confirmed');
 
       // ---------------------------------------------------------------
       // 2. Se cancela la venta para permitir las devoluciones.
@@ -2586,10 +2581,7 @@ void main() {
       ''').getSingle();
 
       expect(paymentAfterRefunds.read<int>('amount_minor_units'), 3000);
-      expect(
-        paymentAfterRefunds.read<int>('applied_amount_minor_units'),
-        3000,
-      );
+      expect(paymentAfterRefunds.read<int>('applied_amount_minor_units'), 3000);
 
       // La integridad referencial debe permanecer intacta.
       final foreignKeyViolations = await database
@@ -2937,12 +2929,14 @@ void main() {
       ''');
 
       // Comprueba que la base contiene realmente el trigger histórico de v22.
-      final oldTrigger = rawDatabase.select('''
+      final oldTrigger =
+          rawDatabase.select('''
         SELECT sql
         FROM sqlite_master
         WHERE type = 'trigger'
           AND name = 'validate_sale_payment_insert'
-      ''').single['sql'] as String;
+      ''').single['sql']
+              as String;
 
       expect(
         oldTrigger,
@@ -2950,9 +2944,7 @@ void main() {
       );
       expect(
         oldTrigger,
-        isNot(contains(
-          "typeof(NEW.applied_amount_minor_units) <> 'integer'",
-        )),
+        isNot(contains("typeof(NEW.applied_amount_minor_units) <> 'integer'")),
       );
       expect(
         oldTrigger,

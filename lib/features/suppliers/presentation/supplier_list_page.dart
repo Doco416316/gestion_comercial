@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -82,9 +81,7 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('No se pudo actualizar el proveedor: $error'),
-        ),
+        SnackBar(content: Text('No se pudo actualizar el proveedor: $error')),
       );
     }
   }
@@ -229,8 +226,7 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
                             const SizedBox(height: 8),
                             if (_query.isEmpty)
                               FilledButton.icon(
-                                onPressed: () =>
-                                    context.push('/suppliers/new'),
+                                onPressed: () => context.push('/suppliers/new'),
                                 icon: const Icon(Icons.add),
                                 label: const Text('Registrar proveedor'),
                               ),
@@ -297,9 +293,7 @@ class _SupplierListPageState extends ConsumerState<SupplierListPage> {
 
       return Card(
         child: ListTile(
-          leading: const CircleAvatar(
-            child: Icon(Icons.business_outlined),
-          ),
+          leading: const CircleAvatar(child: Icon(Icons.business_outlined)),
           title: Text(
             supplier.name,
             style: const TextStyle(fontWeight: FontWeight.w600),

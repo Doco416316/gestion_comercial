@@ -8,10 +8,7 @@ void main() {
   group('CustomerDraft', () {
     test('rechaza un nombre vacío', () {
       expect(
-        () => CustomerDraft(
-          customerType: CustomerType.individual,
-          name: '   ',
-        ),
+        () => CustomerDraft(customerType: CustomerType.individual, name: '   '),
         throwsA(isA<InvalidCustomerName>()),
       );
     });

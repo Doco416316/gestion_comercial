@@ -28,10 +28,7 @@ class DatabaseBackupService {
     try {
       // VACUUM INTO genera una instantánea SQLite coherente, incluso si
       // la base activa utiliza WAL. No se copia directamente el archivo vivo.
-      await _database.customStatement(
-        'VACUUM INTO ?',
-        [backupFile.path],
-      );
+      await _database.customStatement('VACUUM INTO ?', [backupFile.path]);
 
       await _validateBackup(backupFile);
       return backupFile;
@@ -81,8 +78,7 @@ class DatabaseBackupService {
       }
 
       final versionResult = backupDatabase.select('PRAGMA user_version');
-      final backupSchemaVersion =
-          versionResult.single['user_version'] as int;
+      final backupSchemaVersion = versionResult.single['user_version'] as int;
 
       if (backupSchemaVersion != _database.schemaVersion) {
         throw StateError(

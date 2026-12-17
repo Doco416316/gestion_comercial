@@ -1,9 +1,7 @@
-
 import '../../../../core/database/app_database.dart' as db;
 import '../../../products/data/mappers/product_mapper.dart';
 import '../../domain/entities/inventory_movement.dart' as domain_movement;
-import '../../domain/entities/inventory_movement_entry.dart'
-    as domain_entry;
+import '../../domain/entities/inventory_movement_entry.dart' as domain_entry;
 import '../../domain/entities/inventory_stock.dart' as domain_stock;
 import '../../domain/enums/inventory_movement_type.dart';
 import '../../domain/errors/inventory_errors.dart';

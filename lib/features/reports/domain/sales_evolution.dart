@@ -1,8 +1,4 @@
-﻿enum SalesEvolutionGranularity {
-  day,
-  week,
-  month,
-}
+enum SalesEvolutionGranularity { day, week, month }
 
 class SalesEvolutionPoint {
   final DateTime periodStart;
@@ -38,8 +34,6 @@ class SalesEvolution {
   int get totalSalesCount =>
       points.fold(0, (total, point) => total + point.salesCount);
 
-  int get totalBaseMinorUnits => points.fold(
-        0,
-        (total, point) => total + point.totalBaseMinorUnits,
-      );
+  int get totalBaseMinorUnits =>
+      points.fold(0, (total, point) => total + point.totalBaseMinorUnits);
 }

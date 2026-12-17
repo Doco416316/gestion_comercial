@@ -1,21 +1,17 @@
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gestion_comercial/features/inventory/domain/enums/inventory_movement_type.dart';
 
 void main() {
   group('InventoryMovementType', () {
     test('define exactamente los seis tipos persistidos', () {
-      expect(
-        InventoryMovementType.values.map((type) => type.databaseValue),
-        [
-          'entry',
-          'exit',
-          'positive_adjustment',
-          'negative_adjustment',
-          'customer_return',
-          'supplier_return',
-        ],
-      );
+      expect(InventoryMovementType.values.map((type) => type.databaseValue), [
+        'entry',
+        'exit',
+        'positive_adjustment',
+        'negative_adjustment',
+        'customer_return',
+        'supplier_return',
+      ]);
     });
 
     group('fromDatabaseValue', () {
@@ -29,21 +25,12 @@ void main() {
       });
 
       test('devuelve null para valores desconocidos', () {
-        expect(
-          InventoryMovementType.fromDatabaseValue('unknown'),
-          isNull,
-        );
+        expect(InventoryMovementType.fromDatabaseValue('unknown'), isNull);
       });
 
       test('no modifica ni normaliza valores desconocidos', () {
-        expect(
-          InventoryMovementType.fromDatabaseValue(' ENTRY '),
-          isNull,
-        );
-        expect(
-          InventoryMovementType.fromDatabaseValue('ENTRY'),
-          isNull,
-        );
+        expect(InventoryMovementType.fromDatabaseValue(' ENTRY '), isNull);
+        expect(InventoryMovementType.fromDatabaseValue('ENTRY'), isNull);
       });
     });
 

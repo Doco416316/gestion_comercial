@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,24 +17,14 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          domainCustomersStreamProvider(false).overrideWith(
-  (ref) => Stream.value([]),
-),
-          suppliersStreamProvider(false).overrideWith(
-            (ref) => Stream.value([]),
-          ),
-          productsStreamProvider(false).overrideWith(
-            (ref) => Stream.value([]),
-          ),
-          inventoryStreamProvider.overrideWith(
-            (ref) => Stream.value([]),
-          ),
-          salesStreamProvider.overrideWith(
-            (ref) => Stream.value([]),
-          ),
-          purchasesStreamProvider.overrideWith(
-            (ref) => Stream.value([]),
-          ),
+          domainCustomersStreamProvider(false)
+              .overrideWith((ref) => Stream.value([])),
+          suppliersStreamProvider(false)
+              .overrideWith((ref) => Stream.value([])),
+          productsStreamProvider(false).overrideWith((ref) => Stream.value([])),
+          inventoryStreamProvider.overrideWith((ref) => Stream.value([])),
+          salesStreamProvider.overrideWith((ref) => Stream.value([])),
+          purchasesStreamProvider.overrideWith((ref) => Stream.value([])),
         ],
         child: const GestionComercialApp(),
       ),

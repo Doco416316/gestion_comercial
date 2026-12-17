@@ -69,10 +69,7 @@ void main() {
     test('preserves the query and includeInactive parameter', () async {
       final useCase = SearchSuppliers(repository);
 
-      await useCase.execute(
-        'Distribuidora',
-        includeInactive: true,
-      );
+      await useCase.execute('Distribuidora', includeInactive: true);
 
       expect(repository.lastSearchQuery, 'Distribuidora');
       expect(repository.lastSearchIncludeInactive, isTrue);
@@ -83,9 +80,7 @@ void main() {
     test('preserves the includeInactive parameter', () async {
       final useCase = WatchSuppliers(repository);
 
-      final result = await useCase
-          .execute(includeInactive: true)
-          .first;
+      final result = await useCase.execute(includeInactive: true).first;
 
       expect(repository.lastWatchIncludeInactive, isTrue);
       expect(result, isEmpty);
@@ -96,10 +91,7 @@ void main() {
     test('delegates activation to the repository', () async {
       final useCase = SetSupplierActive(repository);
 
-      final result = await useCase.execute(
-        'supplier-1',
-        active: false,
-      );
+      final result = await useCase.execute('supplier-1', active: false);
 
       expect(repository.setActiveCalls, 1);
       expect(repository.lastSetActiveId, 'supplier-1');
@@ -148,9 +140,7 @@ class FakeSupplierRepository implements SupplierRepository {
   }
 
   @override
-  Stream<List<Supplier>> watchAll({
-    bool includeInactive = false,
-  }) {
+  Stream<List<Supplier>> watchAll({bool includeInactive = false}) {
     lastWatchIncludeInactive = includeInactive;
     return Stream.value([]);
   }

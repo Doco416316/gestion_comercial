@@ -1,4 +1,4 @@
-﻿import 'package:decimal/decimal.dart';
+import 'package:decimal/decimal.dart';
 import 'package:drift/drift.dart';
 
 import '../../../core/database/app_database.dart';
@@ -9,9 +9,7 @@ class SalesEvolutionRepository {
 
   SalesEvolutionRepository(this._database);
 
-  static final BigInt _maxSqliteInteger = BigInt.parse(
-    '9223372036854775807',
-  );
+  static final BigInt _maxSqliteInteger = BigInt.parse('9223372036854775807');
 
   Stream<SalesEvolution> watchEvolution({
     required DateTime startDate,
@@ -24,23 +22,11 @@ class SalesEvolutionRepository {
       );
     }
 
-    final start = DateTime(
-      startDate.year,
-      startDate.month,
-      startDate.day,
-    );
+    final start = DateTime(startDate.year, startDate.month, startDate.day);
 
-    final end = DateTime(
-      endDate.year,
-      endDate.month,
-      endDate.day,
-    );
+    final end = DateTime(endDate.year, endDate.month, endDate.day);
 
-    final endExclusive = DateTime(
-      end.year,
-      end.month,
-      end.day + 1,
-    );
+    final endExclusive = DateTime(end.year, end.month, end.day + 1);
 
     final query = _database.customSelect(
       '''
@@ -64,14 +50,8 @@ class SalesEvolutionRepository {
       WHERE b.is_base = 1
       ORDER BY s.sale_date ASC
       ''',
-      variables: [
-        Variable<DateTime>(start),
-        Variable<DateTime>(endExclusive),
-      ],
-      readsFrom: {
-        _database.sales,
-        _database.currencies,
-      },
+      variables: [Variable<DateTime>(start), Variable<DateTime>(endExclusive)],
+      readsFrom: {_database.sales, _database.currencies},
     );
 
     return query.watch().map((rows) {
@@ -81,12 +61,9 @@ class SalesEvolutionRepository {
 
       final metadata = rows.first;
 
-      final baseCurrencyCode =
-          metadata.read<String>('base_currency_code');
-      final baseCurrencySymbol =
-          metadata.read<String>('base_currency_symbol');
-      final baseDecimalDigits =
-          metadata.read<int>('base_decimal_digits');
+      final baseCurrencyCode = metadata.read<String>('base_currency_code');
+      final baseCurrencySymbol = metadata.read<String>('base_currency_symbol');
+      final baseDecimalDigits = metadata.read<int>('base_decimal_digits');
 
       final totalsByPeriod = <DateTime, BigInt>{};
       final countsByPeriod = <DateTime, int>{};
@@ -100,19 +77,13 @@ class SalesEvolutionRepository {
         }
 
         final saleDate = row.read<DateTime>('sale_date');
-        final currencyCode =
-            row.read<String>('sale_currency_code');
-        final exchangeRateSnapshot =
-            row.read<String>('exchange_rate_snapshot');
-        final amountMinorUnits =
-            row.read<int>('total_minor_units');
-        final sourceDecimalDigits =
-            row.read<int?>('source_decimal_digits');
+        final currencyCode = row.read<String>('sale_currency_code');
+        final exchangeRateSnapshot = row.read<String>('exchange_rate_snapshot');
+        final amountMinorUnits = row.read<int>('total_minor_units');
+        final sourceDecimalDigits = row.read<int?>('source_decimal_digits');
 
         if (sourceDecimalDigits == null) {
-          throw StateError(
-            'No se encontró la moneda histórica $currencyCode.',
-          );
+          throw StateError('No se encontró la moneda histórica $currencyCode.');
         }
 
         final convertedAmount = _convertToBaseMinorUnits(
@@ -171,10 +142,7 @@ class SalesEvolutionRepository {
     });
   }
 
-  DateTime _periodStart(
-    DateTime date,
-    SalesEvolutionGranularity granularity,
-  ) {
+  DateTime _periodStart(DateTime date, SalesEvolutionGranularity granularity) {
     switch (granularity) {
       case SalesEvolutionGranularity.day:
         return DateTime(date.year, date.month, date.day);
@@ -188,10 +156,7 @@ class SalesEvolutionRepository {
     }
   }
 
-  DateTime _nextPeriod(
-    DateTime period,
-    SalesEvolutionGranularity granularity,
-  ) {
+  DateTime _nextPeriod(DateTime period, SalesEvolutionGranularity granularity) {
     switch (granularity) {
       case SalesEvolutionGranularity.day:
         return DateTime(period.year, period.month, period.day + 1);
@@ -212,22 +177,18 @@ class SalesEvolutionRepository {
     required int baseDecimalDigits,
   }) {
     if (amountMinorUnits < 0) {
-      throw StateError(
-        'Se encontró un importe negativo en una venta.',
-      );
+      throw StateError('Se encontró un importe negativo en una venta.');
     }
 
     final exchangeRate = Decimal.tryParse(exchangeRateSnapshot);
 
     if (exchangeRate == null || exchangeRate <= Decimal.zero) {
-      throw StateError(
-        'La tasa histórica de $currencyCode no es válida.',
-      );
+      throw StateError('La tasa histórica de $currencyCode no es válida.');
     }
 
-    final converted = (
-      Decimal.fromInt(amountMinorUnits) * exchangeRate
-    ).shift(baseDecimalDigits - sourceDecimalDigits);
+    final converted = (Decimal.fromInt(amountMinorUnits) * exchangeRate).shift(
+      baseDecimalDigits - sourceDecimalDigits,
+    );
 
     return _checkedInteger(converted.round().toBigInt());
   }

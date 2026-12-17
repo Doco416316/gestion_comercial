@@ -1,4 +1,3 @@
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gestion_comercial/core/database/app_database.dart' as db;
 import 'package:gestion_comercial/features/inventory/data/mappers/inventory_mapper.dart';
@@ -22,9 +21,7 @@ void main() {
     updatedAt: updatedAt,
   );
 
-  db.InventoryMovement movement({
-    String movementType = 'entry',
-  }) {
+  db.InventoryMovement movement({String movementType = 'entry'}) {
     return db.InventoryMovement(
       id: 'movimiento-001',
       productId: product.id,

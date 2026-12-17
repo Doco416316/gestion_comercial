@@ -1,4 +1,3 @@
-
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
@@ -66,9 +65,7 @@ final class DriftInventoryRepository
           .map(
             (row) => InventoryMapper.stockFromDrift(
               product: _database.products.map(row.data),
-              quantityMilliUnits: row.read<int>(
-                'current_quantity_milli_units',
-              ),
+              quantityMilliUnits: row.read<int>('current_quantity_milli_units'),
             ),
           )
           .toList(),
@@ -79,25 +76,26 @@ final class DriftInventoryRepository
   Stream<List<domain_entry.InventoryMovementEntry>> watchRecentMovements({
     int limit = 100,
   }) {
-    final query = _database.select(_database.inventoryMovements).join([
-      innerJoin(
-        _database.products,
-        _database.products.id.equalsExp(
-          _database.inventoryMovements.productId,
-        ),
-      ),
-    ])
-      ..orderBy([
-        OrderingTerm(
-          expression: _database.inventoryMovements.createdAt,
-          mode: OrderingMode.desc,
-        ),
-        OrderingTerm(
-          expression: _database.inventoryMovements.id,
-          mode: OrderingMode.desc,
-        ),
-      ])
-      ..limit(limit);
+    final query =
+        _database.select(_database.inventoryMovements).join([
+            innerJoin(
+              _database.products,
+              _database.products.id.equalsExp(
+                _database.inventoryMovements.productId,
+              ),
+            ),
+          ])
+          ..orderBy([
+            OrderingTerm(
+              expression: _database.inventoryMovements.createdAt,
+              mode: OrderingMode.desc,
+            ),
+            OrderingTerm(
+              expression: _database.inventoryMovements.id,
+              mode: OrderingMode.desc,
+            ),
+          ])
+          ..limit(limit);
 
     return query.watch().map(
       (rows) => rows
@@ -137,9 +135,8 @@ final class DriftInventoryRepository
         )
         .watch()
         .map(
-          (rows) => rows.isEmpty ? 0 : rows.first.read<int>(
-            'quantity_milli_units',
-          ),
+          (rows) =>
+              rows.isEmpty ? 0 : rows.first.read<int>('quantity_milli_units'),
         );
   }
 
@@ -246,11 +243,11 @@ final class DriftInventoryRepository
       throw const InventoryCorrectionNotAllowed();
     }
 
-    final existingCorrection = await (_database.select(
-      _database.inventoryMovements,
-    )..where(
-      (table) => table.correctionOfId.equals(originalMovementId),
-    )).getSingleOrNull();
+    final existingCorrection =
+        await (_database.select(_database.inventoryMovements)..where(
+              (table) => table.correctionOfId.equals(originalMovementId),
+            ))
+            .getSingleOrNull();
 
     if (existingCorrection != null) {
       throw const InventoryMovementAlreadyCorrected();
@@ -304,14 +301,9 @@ final class DriftInventoryRepository
     final query = _database.select(_database.inventoryMovements)
       ..where((table) => table.productId.equals(productId))
       ..orderBy([
-        (table) => OrderingTerm(
-          expression: table.createdAt,
-          mode: OrderingMode.desc,
-        ),
-        (table) => OrderingTerm(
-          expression: table.id,
-          mode: OrderingMode.desc,
-        ),
+        (table) =>
+            OrderingTerm(expression: table.createdAt, mode: OrderingMode.desc),
+        (table) => OrderingTerm(expression: table.id, mode: OrderingMode.desc),
       ]);
 
     final movements = await query.get();

@@ -1,4 +1,3 @@
-
 import 'package:decimal/decimal.dart';
 import 'package:drift/drift.dart';
 
@@ -15,9 +14,7 @@ class FinancialSummaryRepository {
 
   FinancialSummaryRepository(this._database);
 
-  static final BigInt _maxSqliteInteger = BigInt.parse(
-    '9223372036854775807',
-  );
+  static final BigInt _maxSqliteInteger = BigInt.parse('9223372036854775807');
 
   /// Obtiene el resumen financiero entre dos fechas, ambas inclusive.
   Future<FinancialSummary> getSummary({
@@ -30,17 +27,9 @@ class FinancialSummaryRepository {
       );
     }
 
-    final start = DateTime(
-      startDate.year,
-      startDate.month,
-      startDate.day,
-    );
+    final start = DateTime(startDate.year, startDate.month, startDate.day);
 
-    final endExclusive = DateTime(
-      endDate.year,
-      endDate.month,
-      endDate.day + 1,
-    );
+    final endExclusive = DateTime(endDate.year, endDate.month, endDate.day + 1);
 
     final baseCurrency = await (_database.select(
       _database.currencies,
@@ -58,59 +47,59 @@ class FinancialSummaryRepository {
       for (final currency in currencies) currency.code: currency,
     };
 
-    final confirmedSales = await (_database.select(_database.sales)
-          ..where(
-            (row) =>
-                row.status.equals('confirmed') &
-                row.saleDate.isBiggerOrEqualValue(start) &
-                row.saleDate.isSmallerThanValue(endExclusive),
-          ))
-        .get();
+    final confirmedSales =
+        await (_database.select(_database.sales)..where(
+              (row) =>
+                  row.status.equals('confirmed') &
+                  row.saleDate.isBiggerOrEqualValue(start) &
+                  row.saleDate.isSmallerThanValue(endExclusive),
+            ))
+            .get();
 
-    final confirmedPurchases = await (_database.select(_database.purchases)
-          ..where(
-            (row) =>
-                row.status.equals('confirmed') &
-                row.purchaseDate.isBiggerOrEqualValue(start) &
-                row.purchaseDate.isSmallerThanValue(endExclusive),
-          ))
-        .get();
+    final confirmedPurchases =
+        await (_database.select(_database.purchases)..where(
+              (row) =>
+                  row.status.equals('confirmed') &
+                  row.purchaseDate.isBiggerOrEqualValue(start) &
+                  row.purchaseDate.isSmallerThanValue(endExclusive),
+            ))
+            .get();
 
     // Los cobros y las devoluciones son movimientos financieros
     // independientes. Una cancelación posterior no elimina el dinero
     // recibido ni las devoluciones efectivamente registradas.
-    final payments = await (_database.select(_database.salePayments)
-          ..where(
-            (row) =>
-                row.paymentDate.isBiggerOrEqualValue(start) &
-                row.paymentDate.isSmallerThanValue(endExclusive),
-          ))
-        .get();
+    final payments =
+        await (_database.select(_database.salePayments)..where(
+              (row) =>
+                  row.paymentDate.isBiggerOrEqualValue(start) &
+                  row.paymentDate.isSmallerThanValue(endExclusive),
+            ))
+            .get();
 
-    final refunds = await (_database.select(_database.saleRefunds)
-          ..where(
-            (row) =>
-                row.refundDate.isBiggerOrEqualValue(start) &
-                row.refundDate.isSmallerThanValue(endExclusive),
-          ))
-        .get();
+    final refunds =
+        await (_database.select(_database.saleRefunds)..where(
+              (row) =>
+                  row.refundDate.isBiggerOrEqualValue(start) &
+                  row.refundDate.isSmallerThanValue(endExclusive),
+            ))
+            .get();
 
     final supplierPayments =
-        await (_database.select(_database.supplierPayments)
-              ..where(
-                (row) =>
-                    row.paymentDate.isBiggerOrEqualValue(start) &
-                    row.paymentDate.isSmallerThanValue(endExclusive),
-              ))
+        await (_database.select(_database.supplierPayments)..where(
+              (row) =>
+                  row.paymentDate.isBiggerOrEqualValue(start) &
+                  row.paymentDate.isSmallerThanValue(endExclusive),
+            ))
             .get();
 
     // Los pagos a proveedores se validan contra compras confirmadas.
     // Se conservan las operaciones históricas fuera del período consultado.
-    final confirmedPurchaseIds = (await (_database.select(
-      _database.purchases,
-    )..where((row) => row.status.equals('confirmed'))).get())
-        .map((purchase) => purchase.id)
-        .toSet();
+    final confirmedPurchaseIds =
+        (await (_database.select(
+              _database.purchases,
+            )..where((row) => row.status.equals('confirmed'))).get())
+            .map((purchase) => purchase.id)
+            .toSet();
 
     var salesTotal = BigInt.zero;
     var purchasesTotal = BigInt.zero;
@@ -188,11 +177,7 @@ class FinancialSummaryRepository {
 
     return FinancialSummary(
       startDate: start,
-      endDate: DateTime(
-        endDate.year,
-        endDate.month,
-        endDate.day,
-      ),
+      endDate: DateTime(endDate.year, endDate.month, endDate.day),
       baseCurrencyCode: baseCurrency.code,
       baseCurrencySymbol: baseCurrency.symbol,
       baseCurrencyDecimalDigits: baseCurrency.decimalDigits,
@@ -202,9 +187,7 @@ class FinancialSummaryRepository {
       purchasesTotalBaseMinorUnits: _checkedInteger(purchasesTotal),
       collectionsBaseMinorUnits: _checkedInteger(collectionsTotal),
       refundsBaseMinorUnits: _checkedInteger(refundsTotal),
-      supplierPaymentsBaseMinorUnits: _checkedInteger(
-        supplierPaymentsTotal,
-      ),
+      supplierPaymentsBaseMinorUnits: _checkedInteger(supplierPaymentsTotal),
     );
   }
 
@@ -224,23 +207,20 @@ class FinancialSummaryRepository {
     final sourceCurrency = currenciesByCode[currencyCode];
 
     if (sourceCurrency == null) {
-      throw StateError(
-        'No se encontró la moneda histórica $currencyCode.',
-      );
+      throw StateError('No se encontró la moneda histórica $currencyCode.');
     }
 
     final exchangeRate = Decimal.tryParse(exchangeRateSnapshot);
 
     if (exchangeRate == null || exchangeRate <= Decimal.zero) {
-      throw StateError(
-        'La tasa histórica de $currencyCode no es válida.',
-      );
+      throw StateError('La tasa histórica de $currencyCode no es válida.');
     }
 
     // Unidades menores de origen × tasa histórica × ajuste de decimales.
     // El resultado queda expresado en unidades menores de la moneda base.
-    final converted = (Decimal.fromInt(amountMinorUnits) * exchangeRate)
-        .shift(baseDecimalDigits - sourceCurrency.decimalDigits);
+    final converted = (Decimal.fromInt(amountMinorUnits) * exchangeRate).shift(
+      baseDecimalDigits - sourceCurrency.decimalDigits,
+    );
 
     return _checkedInteger(converted.round().toBigInt());
   }

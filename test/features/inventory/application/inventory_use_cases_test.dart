@@ -112,9 +112,7 @@ class _FakeInventoryRepository implements InventoryRepository {
   }
 
   @override
-  Stream<List<InventoryMovementEntry>> watchRecentMovements({
-    int limit = 100,
-  }) {
+  Stream<List<InventoryMovementEntry>> watchRecentMovements({int limit = 100}) {
     return Stream.value(<InventoryMovementEntry>[]);
   }
 

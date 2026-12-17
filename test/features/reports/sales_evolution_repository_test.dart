@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
@@ -45,7 +44,9 @@ void main() {
   });
 
   Future<void> insertBaseCurrency() async {
-    await database.into(database.currencies).insert(
+    await database
+        .into(database.currencies)
+        .insert(
           CurrenciesCompanion.insert(
             code: 'CUP',
             name: 'Peso cubano',
@@ -56,7 +57,9 @@ void main() {
   }
 
   Future<void> insertForeignCurrency() async {
-    await database.into(database.currencies).insert(
+    await database
+        .into(database.currencies)
+        .insert(
           CurrenciesCompanion.insert(
             code: 'USD',
             name: 'Dólar estadounidense',
@@ -81,7 +84,9 @@ void main() {
     customerCounter++;
     final id = 'customer-$customerCounter';
 
-    await database.into(database.customers).insert(
+    await database
+        .into(database.customers)
+        .insert(
           CustomersCompanion.insert(
             id: id,
             customerType: 'individual',
@@ -96,7 +101,9 @@ void main() {
     productCounter++;
     final id = 'product-$productCounter';
 
-    await database.into(database.products).insert(
+    await database
+        .into(database.products)
+        .insert(
           ProductsCompanion.insert(
             id: id,
             sku: 'SKU-$productCounter',
@@ -215,15 +222,9 @@ void main() {
     test('agrupa las semanas comenzando el lunes', () async {
       await insertBaseCurrency();
 
-      await createSale(
-        saleDate: DateTime(2026, 1, 7),
-        totalMinorUnits: 10000,
-      );
+      await createSale(saleDate: DateTime(2026, 1, 7), totalMinorUnits: 10000);
 
-      await createSale(
-        saleDate: DateTime(2026, 1, 14),
-        totalMinorUnits: 20000,
-      );
+      await createSale(saleDate: DateTime(2026, 1, 14), totalMinorUnits: 20000);
 
       final evolution = await evolutionRepository
           .watchEvolution(
@@ -247,15 +248,9 @@ void main() {
     test('agrupa por mes e incluye meses sin ventas', () async {
       await insertBaseCurrency();
 
-      await createSale(
-        saleDate: DateTime(2026, 1, 15),
-        totalMinorUnits: 10000,
-      );
+      await createSale(saleDate: DateTime(2026, 1, 15), totalMinorUnits: 10000);
 
-      await createSale(
-        saleDate: DateTime(2026, 3, 10),
-        totalMinorUnits: 30000,
-      );
+      await createSale(saleDate: DateTime(2026, 3, 10), totalMinorUnits: 30000);
 
       final evolution = await evolutionRepository
           .watchEvolution(
@@ -317,99 +312,89 @@ void main() {
       },
     );
 
-    test(
-      'excluye borradores y ventas canceladas',
-      () async {
-        await insertBaseCurrency();
+    test('excluye borradores y ventas canceladas', () async {
+      await insertBaseCurrency();
+
+      await createSale(
+        saleDate: DateTime(2026, 1, 10),
+        totalMinorUnits: 10000,
+        confirm: false,
+      );
+
+      final cancelledSaleId = await createSale(
+        saleDate: DateTime(2026, 1, 11),
+        totalMinorUnits: 20000,
+      );
+
+      await salesRepository.cancelSale(
+        saleId: cancelledSaleId,
+        reason: 'Cancelación para prueba de evolución',
+      );
+
+      await createSale(saleDate: DateTime(2026, 1, 12), totalMinorUnits: 30000);
+
+      final evolution = await evolutionRepository
+          .watchEvolution(
+            startDate: DateTime(2026, 1, 10),
+            endDate: DateTime(2026, 1, 12),
+            granularity: SalesEvolutionGranularity.day,
+          )
+          .first;
+
+      expect(evolution.totalSalesCount, 1);
+      expect(evolution.totalBaseMinorUnits, 30000);
+
+      expect(evolution.points[0].salesCount, 0);
+      expect(evolution.points[1].salesCount, 0);
+      expect(evolution.points[2].salesCount, 1);
+    });
+
+    test('emite una nueva evolución cuando se confirma una venta', () async {
+      await insertBaseCurrency();
+
+      final firstEmission = Completer<SalesEvolution>();
+      final updatedEmission = Completer<SalesEvolution>();
+
+      final subscription = evolutionRepository
+          .watchEvolution(
+            startDate: DateTime(2026, 1, 1),
+            endDate: DateTime(2026, 1, 3),
+            granularity: SalesEvolutionGranularity.day,
+          )
+          .listen((evolution) {
+            if (!firstEmission.isCompleted) {
+              firstEmission.complete(evolution);
+            }
+
+            if (evolution.totalSalesCount > 0 && !updatedEmission.isCompleted) {
+              updatedEmission.complete(evolution);
+            }
+          });
+
+      try {
+        final initial = await firstEmission.future.timeout(
+          const Duration(seconds: 5),
+        );
+
+        expect(initial.totalSalesCount, 0);
+        expect(initial.totalBaseMinorUnits, 0);
 
         await createSale(
-          saleDate: DateTime(2026, 1, 10),
-          totalMinorUnits: 10000,
-          confirm: false,
+          saleDate: DateTime(2026, 1, 2),
+          totalMinorUnits: 15000,
         );
 
-        final cancelledSaleId = await createSale(
-          saleDate: DateTime(2026, 1, 11),
-          totalMinorUnits: 20000,
+        final updated = await updatedEmission.future.timeout(
+          const Duration(seconds: 5),
         );
 
-        await salesRepository.cancelSale(
-          saleId: cancelledSaleId,
-          reason: 'Cancelación para prueba de evolución',
-        );
-
-        await createSale(
-          saleDate: DateTime(2026, 1, 12),
-          totalMinorUnits: 30000,
-        );
-
-        final evolution = await evolutionRepository
-            .watchEvolution(
-              startDate: DateTime(2026, 1, 10),
-              endDate: DateTime(2026, 1, 12),
-              granularity: SalesEvolutionGranularity.day,
-            )
-            .first;
-
-        expect(evolution.totalSalesCount, 1);
-        expect(evolution.totalBaseMinorUnits, 30000);
-
-        expect(evolution.points[0].salesCount, 0);
-        expect(evolution.points[1].salesCount, 0);
-        expect(evolution.points[2].salesCount, 1);
-      },
-    );
-
-    test(
-      'emite una nueva evolución cuando se confirma una venta',
-      () async {
-        await insertBaseCurrency();
-
-        final firstEmission = Completer<SalesEvolution>();
-        final updatedEmission = Completer<SalesEvolution>();
-
-        final subscription = evolutionRepository
-            .watchEvolution(
-              startDate: DateTime(2026, 1, 1),
-              endDate: DateTime(2026, 1, 3),
-              granularity: SalesEvolutionGranularity.day,
-            )
-            .listen((evolution) {
-          if (!firstEmission.isCompleted) {
-            firstEmission.complete(evolution);
-          }
-
-          if (evolution.totalSalesCount > 0 &&
-              !updatedEmission.isCompleted) {
-            updatedEmission.complete(evolution);
-          }
-        });
-
-        try {
-          final initial = await firstEmission.future.timeout(
-            const Duration(seconds: 5),
-          );
-
-          expect(initial.totalSalesCount, 0);
-          expect(initial.totalBaseMinorUnits, 0);
-
-          await createSale(
-            saleDate: DateTime(2026, 1, 2),
-            totalMinorUnits: 15000,
-          );
-
-          final updated = await updatedEmission.future.timeout(
-            const Duration(seconds: 5),
-          );
-
-          expect(updated.totalSalesCount, 1);
-          expect(updated.totalBaseMinorUnits, 15000);
-          expect(updated.points[1].salesCount, 1);
-          expect(updated.points[1].totalBaseMinorUnits, 15000);
-        } finally {
-          await subscription.cancel();
-        }
-      },
-    );
+        expect(updated.totalSalesCount, 1);
+        expect(updated.totalBaseMinorUnits, 15000);
+        expect(updated.points[1].salesCount, 1);
+        expect(updated.points[1].totalBaseMinorUnits, 15000);
+      } finally {
+        await subscription.cancel();
+      }
+    });
   });
 }

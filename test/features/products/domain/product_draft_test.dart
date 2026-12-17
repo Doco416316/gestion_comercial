@@ -1,4 +1,3 @@
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gestion_comercial/features/products/domain/errors/product_errors.dart';
 import 'package:gestion_comercial/features/products/domain/value_objects/product_draft.dart';
@@ -34,20 +33,14 @@ void main() {
     });
 
     test('usa los valores predeterminados', () {
-      final draft = ProductDraft(
-        sku: 'SKU-100',
-        name: 'Producto',
-      );
+      final draft = ProductDraft(sku: 'SKU-100', name: 'Producto');
 
       expect(draft.unit, 'unidad');
       expect(draft.trackInventory, isTrue);
     });
 
     test('acepta SKU de 40 caracteres', () {
-      final draft = ProductDraft(
-        sku: 'A' * 40,
-        name: 'Producto',
-      );
+      final draft = ProductDraft(sku: 'A' * 40, name: 'Producto');
 
       expect(draft.sku.length, 40);
     });
@@ -67,10 +60,7 @@ void main() {
     });
 
     test('acepta nombre de 120 caracteres', () {
-      final draft = ProductDraft(
-        sku: 'SKU-100',
-        name: 'N' * 120,
-      );
+      final draft = ProductDraft(sku: 'SKU-100', name: 'N' * 120);
 
       expect(draft.name.length, 120);
     });
@@ -91,11 +81,7 @@ void main() {
 
     test('rechaza unidad vacía', () {
       expect(
-        () => ProductDraft(
-          sku: 'SKU-100',
-          name: 'Producto',
-          unit: '   ',
-        ),
+        () => ProductDraft(sku: 'SKU-100', name: 'Producto', unit: '   '),
         throwsA(isA<InvalidProductUnit>()),
       );
     });

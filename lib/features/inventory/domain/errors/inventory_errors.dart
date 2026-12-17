@@ -34,8 +34,7 @@ final class InventoryTrackingNotEnabled extends InventoryException {
 }
 
 final class InsufficientInventoryStock extends InventoryException {
-  const InsufficientInventoryStock()
-    : super('No hay existencias suficientes.');
+  const InsufficientInventoryStock() : super('No hay existencias suficientes.');
 }
 
 final class InventoryMovementNotFound extends InventoryException {
@@ -58,8 +57,7 @@ final class InventoryMovementTypeNotCorrectable extends InventoryException {
     : super('No se puede corregir este tipo de movimiento.');
 }
 
-final class InsufficientStockForInventoryCorrection
-    extends InventoryException {
+final class InsufficientStockForInventoryCorrection extends InventoryException {
   const InsufficientStockForInventoryCorrection()
     : super(
         'No se puede corregir: las existencias actuales '

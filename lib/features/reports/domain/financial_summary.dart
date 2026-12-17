@@ -1,4 +1,3 @@
-
 /// Resumen financiero de un período.
 ///
 /// Todos los importes están expresados en unidades monetarias menores

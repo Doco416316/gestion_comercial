@@ -12,14 +12,14 @@ import '../../inventory/domain/repositories/inventory_movement_correction.dart';
 /// Persistencia y reglas transaccionales del ciclo de vida de las ventas.
 class SalesRepository {
   SalesRepository(
-  this._db, {
-  required this._inventoryMovementCorrection,
-  PurchaseCalculationService? calculationService,
-  SalePaymentService? paymentService,
-  ExchangeRateRepository? exchangeRateRepository,
-}) : _calculations = calculationService ?? PurchaseCalculationService(),
-     _payments = paymentService ?? SalePaymentService(),
-     _rates = exchangeRateRepository ?? ExchangeRateRepository(_db);
+    this._db, {
+    required this._inventoryMovementCorrection,
+    PurchaseCalculationService? calculationService,
+    SalePaymentService? paymentService,
+    ExchangeRateRepository? exchangeRateRepository,
+  }) : _calculations = calculationService ?? PurchaseCalculationService(),
+       _payments = paymentService ?? SalePaymentService(),
+       _rates = exchangeRateRepository ?? ExchangeRateRepository(_db);
 
   final AppDatabase _db;
   final InventoryMovementCorrection _inventoryMovementCorrection;
