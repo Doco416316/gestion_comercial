@@ -5,9 +5,7 @@ import '../../domain/entities/supplier_payment.dart' as payment_domain;
 final class SupplierPaymentMapper {
   const SupplierPaymentMapper._();
 
-  static payment_domain.SupplierPayment fromDrift(
-    db.SupplierPayment row,
-  ) {
+  static payment_domain.SupplierPayment fromDrift(db.SupplierPayment row) {
     return payment_domain.SupplierPayment(
       id: row.id,
       purchaseId: row.purchaseId,

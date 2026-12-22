@@ -7,9 +7,9 @@ final class PurchaseDraft {
     required String currencyCode,
     String? documentNumber,
     String? notes,
-  })  : currencyCode = currencyCode.trim().toUpperCase(),
-        documentNumber = _normalizeOptional(documentNumber),
-        notes = _normalizeOptional(notes) {
+  }) : currencyCode = currencyCode.trim().toUpperCase(),
+       documentNumber = _normalizeOptional(documentNumber),
+       notes = _normalizeOptional(notes) {
     if (supplierId.trim().isEmpty) {
       throw const InvalidPurchaseDraft(
         'El identificador del proveedor es obligatorio.',

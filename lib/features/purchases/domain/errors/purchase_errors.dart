@@ -29,5 +29,5 @@ final class PurchaseNotFound extends PurchaseException {
 
 final class PurchaseDetailNotFound extends PurchaseException {
   const PurchaseDetailNotFound()
-      : super('El detalle solicitado no pertenece a esta compra.');
+    : super('El detalle solicitado no pertenece a esta compra.');
 }

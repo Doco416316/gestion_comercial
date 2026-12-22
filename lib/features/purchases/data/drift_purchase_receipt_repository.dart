@@ -35,11 +35,12 @@ final class DriftPurchaseReceiptRepository
   Stream<List<domain_receipt.PurchaseReceipt>> watchByPurchase(
     String purchaseId,
   ) {
-    return _repository.watchByPurchase(purchaseId).map(
-      (rows) => rows
-          .map(PurchaseReceiptMapper.fromDrift)
-          .toList(growable: false),
-    );
+    return _repository
+        .watchByPurchase(purchaseId)
+        .map(
+          (rows) =>
+              rows.map(PurchaseReceiptMapper.fromDrift).toList(growable: false),
+        );
   }
 
   @override
@@ -48,9 +49,7 @@ final class DriftPurchaseReceiptRepository
   ) async {
     final rows = await _repository.getByPurchase(purchaseId);
 
-    return rows
-        .map(PurchaseReceiptMapper.fromDrift)
-        .toList(growable: false);
+    return rows.map(PurchaseReceiptMapper.fromDrift).toList(growable: false);
   }
 
   @override

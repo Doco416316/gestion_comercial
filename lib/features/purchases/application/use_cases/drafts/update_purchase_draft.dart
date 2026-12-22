@@ -10,9 +10,6 @@ final class UpdatePurchaseDraft {
     required String purchaseId,
     required PurchaseDraft draft,
   }) {
-    return _repository.updateDraftHeader(
-      purchaseId: purchaseId,
-      draft: draft,
-    );
+    return _repository.updateDraftHeader(purchaseId: purchaseId, draft: draft);
   }
 }

@@ -28,9 +28,7 @@ void main() {
         productId: 'product-1',
         quantityMilliUnits: 1000,
         unitCostMinorUnits: 1000,
-        discount: PurchaseAdjustmentInput.percentage(
-          Decimal.fromInt(10),
-        ),
+        discount: PurchaseAdjustmentInput.percentage(Decimal.fromInt(10)),
       );
 
       expect(draft.discount.type, PurchaseAdjustmentType.percentage);
@@ -45,10 +43,7 @@ void main() {
         unitCostMinorUnits: 1000,
       );
 
-      expect(
-        () => draft.validate(),
-        throwsA(isA<InvalidPurchaseDetail>()),
-      );
+      expect(() => draft.validate(), throwsA(isA<InvalidPurchaseDetail>()));
     });
 
     test('rechaza cantidad no positiva', () {
@@ -58,10 +53,7 @@ void main() {
         unitCostMinorUnits: 1000,
       );
 
-      expect(
-        () => draft.validate(),
-        throwsA(isA<InvalidPurchaseDetail>()),
-      );
+      expect(() => draft.validate(), throwsA(isA<InvalidPurchaseDetail>()));
     });
 
     test('rechaza costo negativo', () {
@@ -71,10 +63,7 @@ void main() {
         unitCostMinorUnits: -1,
       );
 
-      expect(
-        () => draft.validate(),
-        throwsA(isA<InvalidPurchaseDetail>()),
-      );
+      expect(() => draft.validate(), throwsA(isA<InvalidPurchaseDetail>()));
     });
   });
 }

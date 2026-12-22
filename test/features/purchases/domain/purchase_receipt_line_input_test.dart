@@ -21,10 +21,7 @@ void main() {
         quantityMilliUnits: 1000,
       );
 
-      expect(
-        input.validate,
-        throwsA(isA<InvalidPurchaseReceipt>()),
-      );
+      expect(input.validate, throwsA(isA<InvalidPurchaseReceipt>()));
     });
 
     test('rechaza cantidad no positiva', () {
@@ -33,10 +30,7 @@ void main() {
         quantityMilliUnits: 0,
       );
 
-      expect(
-        input.validate,
-        throwsA(isA<InvalidPurchaseReceipt>()),
-      );
+      expect(input.validate, throwsA(isA<InvalidPurchaseReceipt>()));
     });
   });
 }

@@ -39,9 +39,7 @@ abstract interface class PurchaseRepository {
     required String detailId,
   });
 
-  Future<PurchaseCalculationResult?> recalculateDraft(
-    String purchaseId,
-  );
+  Future<PurchaseCalculationResult?> recalculateDraft(String purchaseId);
 
   Future<void> confirmPurchase(String purchaseId);
 

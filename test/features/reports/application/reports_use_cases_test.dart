@@ -19,41 +19,48 @@ void main() {
   });
 
   group('GetFinancialSummary', () {
-    test('delegates the date range and returns the repository result', () async {
-      final useCase = GetFinancialSummary(financialRepository);
+    test(
+      'delegates the date range and returns the repository result',
+      () async {
+        final useCase = GetFinancialSummary(financialRepository);
 
-      final result = await useCase.execute(
-        startDate: startDate,
-        endDate: endDate,
-      );
+        final result = await useCase.execute(
+          startDate: startDate,
+          endDate: endDate,
+        );
 
-      expect(financialRepository.calls, 1);
-      expect(financialRepository.lastStartDate, startDate);
-      expect(financialRepository.lastEndDate, endDate);
-      expect(result, same(financialRepository.summaryToReturn));
-    });
+        expect(financialRepository.calls, 1);
+        expect(financialRepository.lastStartDate, startDate);
+        expect(financialRepository.lastEndDate, endDate);
+        expect(result, same(financialRepository.summaryToReturn));
+      },
+    );
   });
 
   group('WatchSalesEvolution', () {
-    test('delegates dates and granularity and returns the repository result',
-        () async {
-      final useCase = WatchSalesEvolution(evolutionRepository);
+    test(
+      'delegates dates and granularity and returns the repository result',
+      () async {
+        final useCase = WatchSalesEvolution(evolutionRepository);
 
-      final result = await useCase.execute(
-        startDate: startDate,
-        endDate: endDate,
-        granularity: SalesEvolutionGranularity.week,
-      ).first;
+        final result = await useCase
+            .execute(
+              startDate: startDate,
+              endDate: endDate,
+              granularity: SalesEvolutionGranularity.week,
+            )
+            .first;
 
-      expect(evolutionRepository.calls, 1);
-      expect(evolutionRepository.lastStartDate, startDate);
-      expect(evolutionRepository.lastEndDate, endDate);
-      expect(
-        evolutionRepository.lastGranularity,
-        SalesEvolutionGranularity.week,
-      );
-      expect(result, same(evolutionRepository.evolutionToReturn));
-    });
+        expect(evolutionRepository.calls, 1);
+        expect(evolutionRepository.lastStartDate, startDate);
+        expect(evolutionRepository.lastEndDate, endDate);
+        expect(
+          evolutionRepository.lastGranularity,
+          SalesEvolutionGranularity.week,
+        );
+        expect(result, same(evolutionRepository.evolutionToReturn));
+      },
+    );
   });
 }
 

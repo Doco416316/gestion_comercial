@@ -8,7 +8,8 @@ enum PurchaseStatus {
   static PurchaseStatus fromDatabase(String value) {
     return PurchaseStatus.values.firstWhere(
       (status) => status.databaseValue == value,
-      orElse: () => throw ArgumentError('Estado de compra desconocido: $value.'),
+      orElse: () =>
+          throw ArgumentError('Estado de compra desconocido: $value.'),
     );
   }
 }

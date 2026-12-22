@@ -30,9 +30,7 @@ final class PurchaseMapper {
     );
   }
 
-  static detail_domain.PurchaseDetail detailFromDrift(
-    db.PurchaseDetail row,
-  ) {
+  static detail_domain.PurchaseDetail detailFromDrift(db.PurchaseDetail row) {
     return detail_domain.PurchaseDetail(
       id: row.id,
       purchaseId: row.purchaseId,
@@ -59,8 +57,8 @@ final class PurchaseMapper {
       'fixed' => calculation.PurchaseAdjustmentType.fixed,
       'percentage' => calculation.PurchaseAdjustmentType.percentage,
       _ => throw FormatException(
-          'Tipo de ajuste de compra no reconocido: $value',
-        ),
+        'Tipo de ajuste de compra no reconocido: $value',
+      ),
     };
   }
 

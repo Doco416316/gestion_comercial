@@ -5,13 +5,7 @@ class RemoveSaleDetail {
 
   final SalesRepository _repository;
 
-  Future<void> call({
-    required String saleId,
-    required String detailId,
-  }) {
-    return _repository.removeDetail(
-      saleId: saleId,
-      detailId: detailId,
-    );
+  Future<void> call({required String saleId, required String detailId}) {
+    return _repository.removeDetail(saleId: saleId, detailId: detailId);
   }
 }

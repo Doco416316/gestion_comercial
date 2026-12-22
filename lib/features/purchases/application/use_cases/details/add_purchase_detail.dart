@@ -10,9 +10,6 @@ final class AddPurchaseDetail {
     required String purchaseId,
     required PurchaseDetailDraft draft,
   }) {
-    return _repository.addDetail(
-      purchaseId: purchaseId,
-      draft: draft,
-    );
+    return _repository.addDetail(purchaseId: purchaseId, draft: draft);
   }
 }

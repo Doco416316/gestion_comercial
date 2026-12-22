@@ -22,10 +22,7 @@ void main() {
     });
 
     test('rechaza estados desconocidos', () {
-      expect(
-        () => PurchaseStatus.fromDatabase('unknown'),
-        throwsArgumentError,
-      );
+      expect(() => PurchaseStatus.fromDatabase('unknown'), throwsArgumentError);
     });
   });
 }

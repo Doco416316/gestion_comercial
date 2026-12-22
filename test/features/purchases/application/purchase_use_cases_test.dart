@@ -173,10 +173,7 @@ void main() {
           .first;
 
       expect(result, [purchase]);
-      expect(
-        purchaseRepository.calls['watchByStatus'],
-        PurchaseStatus.draft,
-      );
+      expect(purchaseRepository.calls['watchByStatus'], PurchaseStatus.draft);
     });
   });
 
@@ -229,10 +226,8 @@ void main() {
 
   group('UpdatePurchaseDraft', () {
     test('delega identificador y borrador', () async {
-      await UpdatePurchaseDraft(purchaseRepository).call(
-        purchaseId: 'purchase-1',
-        draft: draft,
-      );
+      await UpdatePurchaseDraft(purchaseRepository)
+          .call(purchaseId: 'purchase-1', draft: draft);
 
       expect(purchaseRepository.calls['updateDraftHeader'], {
         'purchaseId': 'purchase-1',
@@ -243,10 +238,8 @@ void main() {
 
   group('AddPurchaseDetail', () {
     test('delega identificador y objeto de detalle', () async {
-      final result = await AddPurchaseDetail(purchaseRepository).call(
-        purchaseId: 'purchase-1',
-        draft: detailDraft,
-      );
+      final result = await AddPurchaseDetail(purchaseRepository)
+          .call(purchaseId: 'purchase-1', draft: detailDraft);
 
       expect(result, 'new-detail-id');
       expect(purchaseRepository.calls['addDetail'], {
@@ -274,10 +267,8 @@ void main() {
 
   group('RemovePurchaseDetail', () {
     test('delega los identificadores de compra y detalle', () async {
-      await RemovePurchaseDetail(purchaseRepository).call(
-        purchaseId: 'purchase-1',
-        detailId: 'detail-1',
-      );
+      await RemovePurchaseDetail(purchaseRepository)
+          .call(purchaseId: 'purchase-1', detailId: 'detail-1');
 
       expect(purchaseRepository.calls['removeDetail'], {
         'purchaseId': 'purchase-1',
@@ -315,10 +306,8 @@ void main() {
 
   group('CancelPurchase', () {
     test('delega identificador y motivo', () async {
-      await CancelPurchase(purchaseRepository).call(
-        purchaseId: 'purchase-1',
-        reason: 'Cancelación solicitada',
-      );
+      await CancelPurchase(purchaseRepository)
+          .call(purchaseId: 'purchase-1', reason: 'Cancelación solicitada');
 
       expect(purchaseRepository.calls['cancelPurchase'], {
         'purchaseId': 'purchase-1',
@@ -356,10 +345,8 @@ void main() {
     });
 
     test('conserva los parámetros opcionales null', () async {
-      await CreatePurchaseReceipt(receiptRepository).call(
-        purchaseId: 'purchase-1',
-        lines: const [receiptLine],
-      );
+      await CreatePurchaseReceipt(receiptRepository)
+          .call(purchaseId: 'purchase-1', lines: const [receiptLine]);
 
       expect(receiptRepository.calls['createReceipt'], {
         'purchaseId': 'purchase-1',
@@ -521,10 +508,7 @@ class FakePurchaseRepository implements PurchaseRepository {
     required String purchaseId,
     required PurchaseDraft draft,
   }) async {
-    calls['updateDraftHeader'] = {
-      'purchaseId': purchaseId,
-      'draft': draft,
-    };
+    calls['updateDraftHeader'] = {'purchaseId': purchaseId, 'draft': draft};
   }
 
   @override
@@ -532,10 +516,7 @@ class FakePurchaseRepository implements PurchaseRepository {
     required String purchaseId,
     required PurchaseDetailDraft draft,
   }) async {
-    calls['addDetail'] = {
-      'purchaseId': purchaseId,
-      'draft': draft,
-    };
+    calls['addDetail'] = {'purchaseId': purchaseId, 'draft': draft};
     return 'new-detail-id';
   }
 
@@ -557,16 +538,11 @@ class FakePurchaseRepository implements PurchaseRepository {
     required String purchaseId,
     required String detailId,
   }) async {
-    calls['removeDetail'] = {
-      'purchaseId': purchaseId,
-      'detailId': detailId,
-    };
+    calls['removeDetail'] = {'purchaseId': purchaseId, 'detailId': detailId};
   }
 
   @override
-  Future<PurchaseCalculationResult?> recalculateDraft(
-    String purchaseId,
-  ) async {
+  Future<PurchaseCalculationResult?> recalculateDraft(String purchaseId) async {
     calls['recalculateDraft'] = purchaseId;
     return calculationToReturn;
   }
@@ -581,10 +557,7 @@ class FakePurchaseRepository implements PurchaseRepository {
     required String purchaseId,
     required String reason,
   }) async {
-    calls['cancelPurchase'] = {
-      'purchaseId': purchaseId,
-      'reason': reason,
-    };
+    calls['cancelPurchase'] = {'purchaseId': purchaseId, 'reason': reason};
   }
 
   @override
@@ -594,10 +567,7 @@ class FakePurchaseRepository implements PurchaseRepository {
 }
 
 class FakePurchaseReceiptRepository implements PurchaseReceiptRepository {
-  FakePurchaseReceiptRepository({
-    required this.receipt,
-    required this.detail,
-  });
+  FakePurchaseReceiptRepository({required this.receipt, required this.detail});
 
   final PurchaseReceipt receipt;
   final PurchaseReceiptDetail detail;

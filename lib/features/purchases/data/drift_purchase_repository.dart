@@ -29,12 +29,12 @@ final class DriftPurchaseRepository implements domain.PurchaseRepository {
   }
 
   @override
-  Stream<List<purchase_domain.Purchase>> watchByStatus(
-    PurchaseStatus status,
-  ) {
-    return _repository.watchByStatus(status.databaseValue).map(
-      (rows) => rows.map(PurchaseMapper.fromDrift).toList(growable: false),
-    );
+  Stream<List<purchase_domain.Purchase>> watchByStatus(PurchaseStatus status) {
+    return _repository
+        .watchByStatus(status.databaseValue)
+        .map(
+          (rows) => rows.map(PurchaseMapper.fromDrift).toList(growable: false),
+        );
   }
 
   @override
@@ -44,13 +44,13 @@ final class DriftPurchaseRepository implements domain.PurchaseRepository {
   }
 
   @override
-  Stream<List<detail_domain.PurchaseDetail>> watchDetails(
-    String purchaseId,
-  ) {
-    return _repository.watchDetails(purchaseId).map(
-      (rows) =>
-          rows.map(PurchaseMapper.detailFromDrift).toList(growable: false),
-    );
+  Stream<List<detail_domain.PurchaseDetail>> watchDetails(String purchaseId) {
+    return _repository
+        .watchDetails(purchaseId)
+        .map(
+          (rows) =>
+              rows.map(PurchaseMapper.detailFromDrift).toList(growable: false),
+        );
   }
 
   @override
@@ -124,10 +124,7 @@ final class DriftPurchaseRepository implements domain.PurchaseRepository {
     required String purchaseId,
     required String detailId,
   }) {
-    return _repository.removeDetail(
-      purchaseId: purchaseId,
-      detailId: detailId,
-    );
+    return _repository.removeDetail(purchaseId: purchaseId, detailId: detailId);
   }
 
   @override
@@ -145,10 +142,7 @@ final class DriftPurchaseRepository implements domain.PurchaseRepository {
     required String purchaseId,
     required String reason,
   }) {
-    return _repository.cancelPurchase(
-      purchaseId: purchaseId,
-      reason: reason,
-    );
+    return _repository.cancelPurchase(purchaseId: purchaseId, reason: reason);
   }
 
   @override

@@ -30,9 +30,7 @@ final financialSummaryDomainRepositoryProvider =
       return ref.watch(driftFinancialSummaryRepositoryProvider);
     });
 
-final getFinancialSummaryUseCaseProvider = Provider<GetFinancialSummary>((
-  ref,
-) {
+final getFinancialSummaryUseCaseProvider = Provider<GetFinancialSummary>((ref) {
   return GetFinancialSummary(
     ref.watch(financialSummaryDomainRepositoryProvider),
   );
@@ -48,12 +46,8 @@ final salesEvolutionDomainRepositoryProvider =
       return ref.watch(driftSalesEvolutionRepositoryProvider);
     });
 
-final watchSalesEvolutionUseCaseProvider = Provider<WatchSalesEvolution>((
-  ref,
-) {
-  return WatchSalesEvolution(
-    ref.watch(salesEvolutionDomainRepositoryProvider),
-  );
+final watchSalesEvolutionUseCaseProvider = Provider<WatchSalesEvolution>((ref) {
+  return WatchSalesEvolution(ref.watch(salesEvolutionDomainRepositoryProvider));
 });
 
 final financialSummaryProvider =
@@ -61,10 +55,9 @@ final financialSummaryProvider =
       ref,
       range,
     ) {
-      return ref.watch(getFinancialSummaryUseCaseProvider).execute(
-        startDate: range.start,
-        endDate: range.end,
-      );
+      return ref
+          .watch(getFinancialSummaryUseCaseProvider)
+          .execute(startDate: range.start, endDate: range.end);
     });
 
 final salesEvolutionProvider =
@@ -72,9 +65,11 @@ final salesEvolutionProvider =
       ref,
       parameters,
     ) {
-      return ref.watch(watchSalesEvolutionUseCaseProvider).execute(
-        startDate: parameters.start,
-        endDate: parameters.end,
-        granularity: parameters.granularity,
-      );
+      return ref
+          .watch(watchSalesEvolutionUseCaseProvider)
+          .execute(
+            startDate: parameters.start,
+            endDate: parameters.end,
+            granularity: parameters.granularity,
+          );
     });

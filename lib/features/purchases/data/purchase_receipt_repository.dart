@@ -47,7 +47,9 @@ class PurchaseReceiptRepository {
     }
 
     if (lines.isEmpty) {
-      throw ArgumentError('La recepciÃƒÂ³n debe contener al menos una lÃƒÂ­nea.');
+      throw ArgumentError(
+        'La recepciÃƒÂ³n debe contener al menos una lÃƒÂ­nea.',
+      );
     }
 
     final normalizedReference = _normalizeOptional(reference);
@@ -157,8 +159,8 @@ class PurchaseReceiptRepository {
                   reason:
                       'RecepciÃƒÂ³n de compra ${detail.productNameSnapshot}',
                   reference: Value(
-  'receipt:$receiptId;detail:${line.purchaseDetailId}',
-),
+                    'receipt:$receiptId;detail:${line.purchaseDetailId}',
+                  ),
                   createdAt: Value(date),
                 ),
               );

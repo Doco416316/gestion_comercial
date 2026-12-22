@@ -10,9 +10,6 @@ final class GetFinancialSummary {
     required DateTime startDate,
     required DateTime endDate,
   }) {
-    return _repository.getSummary(
-      startDate: startDate,
-      endDate: endDate,
-    );
+    return _repository.getSummary(startDate: startDate, endDate: endDate);
   }
 }

@@ -30,8 +30,8 @@ abstract final class SaleDetailMapper {
       'fixed' => SaleAdjustmentType.fixed,
       'percentage' => SaleAdjustmentType.percentage,
       _ => throw FormatException(
-          'Tipo de ajuste de venta desconocido: $value.',
-        ),
+        'Tipo de ajuste de venta desconocido: $value.',
+      ),
     };
   }
 }

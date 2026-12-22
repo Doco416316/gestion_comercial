@@ -5,13 +5,7 @@ final class CancelPurchase {
 
   final PurchaseRepository _repository;
 
-  Future<void> call({
-    required String purchaseId,
-    required String reason,
-  }) {
-    return _repository.cancelPurchase(
-      purchaseId: purchaseId,
-      reason: reason,
-    );
+  Future<void> call({required String purchaseId, required String reason}) {
+    return _repository.cancelPurchase(purchaseId: purchaseId, reason: reason);
   }
 }

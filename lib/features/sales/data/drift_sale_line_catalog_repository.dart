@@ -17,25 +17,24 @@ final class DriftSaleLineCatalogRepository
   Future<SaleLineCatalog> getCatalog(String currencyCode) async {
     final normalizedCurrencyCode = currencyCode.trim().toUpperCase();
 
-    final productRows = await (_database.select(_database.products)
-          ..where((table) => table.isActive.equals(true))
-          ..orderBy([(table) => OrderingTerm.asc(table.name)]))
-        .get();
+    final productRows =
+        await (_database.select(_database.products)
+              ..where((table) => table.isActive.equals(true))
+              ..orderBy([(table) => OrderingTerm.asc(table.name)]))
+            .get();
 
-    final priceRows = await (_database.select(_database.productPrices)
-          ..where(
-            (table) =>
-                table.currencyCode.equals(normalizedCurrencyCode),
-          ))
-        .get();
+    final priceRows =
+        await (_database.select(_database.productPrices)..where(
+              (table) => table.currencyCode.equals(normalizedCurrencyCode),
+            ))
+            .get();
 
     final stockRows = await _database.select(_database.inventoryBalances).get();
 
-    final currencyRow = await (_database.select(_database.currencies)
-          ..where(
-            (table) => table.code.equals(normalizedCurrencyCode),
-          ))
-        .getSingleOrNull();
+    final currencyRow =
+        await (_database.select(_database.currencies)
+              ..where((table) => table.code.equals(normalizedCurrencyCode)))
+            .getSingleOrNull();
 
     if (currencyRow == null) {
       throw StateError('La moneda de la venta no existe.');

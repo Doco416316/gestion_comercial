@@ -24,9 +24,7 @@ final class PurchaseDetailDraft {
     }
 
     if (quantityMilliUnits <= 0) {
-      throw const InvalidPurchaseDetail(
-        'La cantidad debe ser mayor que cero.',
-      );
+      throw const InvalidPurchaseDetail('La cantidad debe ser mayor que cero.');
     }
 
     if (unitCostMinorUnits < 0) {

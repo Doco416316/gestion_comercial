@@ -15,9 +15,7 @@ abstract interface class PurchaseReceiptRepository {
 
   Future<List<PurchaseReceipt>> getByPurchase(String purchaseId);
 
-  Future<List<PurchaseReceiptDetail>> getReceiptDetails(
-    String receiptId,
-  );
+  Future<List<PurchaseReceiptDetail>> getReceiptDetails(String receiptId);
 
   Future<Map<String, int>> getReceivedQuantities(String purchaseId);
 }

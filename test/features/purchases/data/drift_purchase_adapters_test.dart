@@ -2,7 +2,13 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:gestion_comercial/core/database/app_database.dart' hide Purchase, PurchaseDetail, PurchaseReceipt, PurchaseReceiptDetail, SupplierPayment;
+import 'package:gestion_comercial/core/database/app_database.dart'
+    hide
+        Purchase,
+        PurchaseDetail,
+        PurchaseReceipt,
+        PurchaseReceiptDetail,
+        SupplierPayment;
 import 'package:gestion_comercial/features/purchases/data/drift_purchase_repository.dart';
 import 'package:gestion_comercial/features/purchases/data/drift_purchase_receipt_repository.dart';
 import 'package:gestion_comercial/features/purchases/data/drift_supplier_payment_repository.dart';
@@ -35,24 +41,28 @@ void main() {
     paymentRepository = DriftSupplierPaymentRepository(database);
     supplierRepository = SupplierRepository(database);
 
-    await database.into(database.currencies).insert(
-      CurrenciesCompanion.insert(
-        code: 'CUP',
-        name: 'Peso cubano',
-        symbol: 'CUP',
-        isBase: const Value(true),
-      ),
-    );
+    await database
+        .into(database.currencies)
+        .insert(
+          CurrenciesCompanion.insert(
+            code: 'CUP',
+            name: 'Peso cubano',
+            symbol: 'CUP',
+            isBase: const Value(true),
+          ),
+        );
 
-    await database.into(database.products).insert(
-      ProductsCompanion.insert(
-        id: 'product-1',
-        sku: 'SKU-001',
-        name: 'Producto de prueba',
-        unit: const Value('unidad'),
-        trackInventory: const Value(true),
-      ),
-    );
+    await database
+        .into(database.products)
+        .insert(
+          ProductsCompanion.insert(
+            id: 'product-1',
+            sku: 'SKU-001',
+            name: 'Producto de prueba',
+            unit: const Value('unidad'),
+            trackInventory: const Value(true),
+          ),
+        );
   });
 
   tearDown(() async {
@@ -138,41 +148,43 @@ void main() {
   });
 
   group('DriftPurchaseReceiptRepository', () {
-    test('registra y consulta una recepciÃ³n con entidades de dominio', () async {
-      final purchaseId = await createConfirmedPurchase();
-      final details = await purchaseRepository.getDetails(purchaseId);
+    test(
+      'registra y consulta una recepciÃ³n con entidades de dominio',
+      () async {
+        final purchaseId = await createConfirmedPurchase();
+        final details = await purchaseRepository.getDetails(purchaseId);
 
-      final receiptId = await receiptRepository.createReceipt(
-        purchaseId: purchaseId,
-        lines: [
-          PurchaseReceiptLineInput(
-            purchaseDetailId: details.single.id,
-            quantityMilliUnits: 1000,
-          ),
-        ],
-      );
+        final receiptId = await receiptRepository.createReceipt(
+          purchaseId: purchaseId,
+          lines: [
+            PurchaseReceiptLineInput(
+              purchaseDetailId: details.single.id,
+              quantityMilliUnits: 1000,
+            ),
+          ],
+        );
 
-      final receipts = await receiptRepository.getByPurchase(purchaseId);
-      final receiptDetails = await receiptRepository.getReceiptDetails(
-        receiptId,
-      );
+        final receipts = await receiptRepository.getByPurchase(purchaseId);
+        final receiptDetails = await receiptRepository.getReceiptDetails(
+          receiptId,
+        );
 
-      expect(receipts, hasLength(1));
-      expect(receipts.single, isA<PurchaseReceipt>());
-      expect(receipts.single.id, receiptId);
-      expect(receipts.single.purchaseId, purchaseId);
+        expect(receipts, hasLength(1));
+        expect(receipts.single, isA<PurchaseReceipt>());
+        expect(receipts.single.id, receiptId);
+        expect(receipts.single.purchaseId, purchaseId);
 
-      expect(receiptDetails, hasLength(1));
-      expect(receiptDetails.single, isA<PurchaseReceiptDetail>());
-      expect(receiptDetails.single.purchaseDetailId, details.single.id);
-      expect(receiptDetails.single.quantityMilliUnits, 1000);
-      expect(receiptDetails.single.inventoryMovementId, isNotNull);
+        expect(receiptDetails, hasLength(1));
+        expect(receiptDetails.single, isA<PurchaseReceiptDetail>());
+        expect(receiptDetails.single.purchaseDetailId, details.single.id);
+        expect(receiptDetails.single.quantityMilliUnits, 1000);
+        expect(receiptDetails.single.inventoryMovementId, isNotNull);
 
-      expect(
-        await receiptRepository.getReceivedQuantities(purchaseId),
-        {details.single.id: 1000},
-      );
-    });
+        expect(await receiptRepository.getReceivedQuantities(purchaseId), {
+          details.single.id: 1000,
+        });
+      },
+    );
   });
 
   group('DriftSupplierPaymentRepository', () {
@@ -198,10 +210,7 @@ void main() {
       expect(payments.single.amountMinorUnits, 400);
 
       expect(await paymentRepository.getPaidAmount(purchaseId), 400);
-      expect(
-        await paymentRepository.getOutstandingBalance(purchaseId),
-        600,
-      );
+      expect(await paymentRepository.getOutstandingBalance(purchaseId), 600);
     });
   });
 }

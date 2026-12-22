@@ -31,9 +31,7 @@ abstract final class SaleMapper {
     return switch (value) {
       'cash' => SalePaymentType.cash,
       'credit' => SalePaymentType.credit,
-      _ => throw FormatException(
-          'Tipo de pago de venta desconocido: $value.',
-        ),
+      _ => throw FormatException('Tipo de pago de venta desconocido: $value.'),
     };
   }
 
@@ -42,9 +40,7 @@ abstract final class SaleMapper {
       'draft' => SaleStatus.draft,
       'confirmed' => SaleStatus.confirmed,
       'cancelled' => SaleStatus.cancelled,
-      _ => throw FormatException(
-          'Estado de venta desconocido: $value.',
-        ),
+      _ => throw FormatException('Estado de venta desconocido: $value.'),
     };
   }
 }

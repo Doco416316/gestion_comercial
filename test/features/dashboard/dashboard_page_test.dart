@@ -4,7 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:gestion_comercial/core/database/app_database.dart' as db;
-import 'package:gestion_comercial/features/purchases/domain/entities/purchase.dart' as domain_purchase;
+import 'package:gestion_comercial/features/purchases/domain/entities/purchase.dart'
+    as domain_purchase;
 import 'package:gestion_comercial/features/purchases/domain/enums/purchase_status.dart';
 import 'package:gestion_comercial/features/customers/domain/entities/customer.dart';
 import 'package:gestion_comercial/features/customers/domain/enums/customer_type.dart';
@@ -253,7 +254,9 @@ Future<void> _pumpDashboard(
             .overrideWith((ref) => Stream.value(products)),
         inventoryStreamProvider.overrideWith((ref) => Stream.value(inventory)),
         salesStreamProvider.overrideWith((ref) => Stream.value(sales)),
-        domainPurchasesStreamProvider.overrideWith((ref) => Stream.value(purchases)),
+        domainPurchasesStreamProvider.overrideWith(
+          (ref) => Stream.value(purchases),
+        ),
       ],
       child: MaterialApp.router(routerConfig: testRouter),
     ),

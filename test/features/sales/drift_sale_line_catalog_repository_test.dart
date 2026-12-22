@@ -14,23 +14,27 @@ void main() {
     database = AppDatabase.forTesting(NativeDatabase.memory());
     repository = DriftSaleLineCatalogRepository(database);
 
-    await database.into(database.currencies).insert(
-      CurrenciesCompanion.insert(
-        code: 'CUP',
-        name: 'Peso cubano',
-        symbol: r'$',
-        decimalDigits: const Value(2),
-      ),
-    );
+    await database
+        .into(database.currencies)
+        .insert(
+          CurrenciesCompanion.insert(
+            code: 'CUP',
+            name: 'Peso cubano',
+            symbol: r'$',
+            decimalDigits: const Value(2),
+          ),
+        );
 
-    await database.into(database.currencies).insert(
-      CurrenciesCompanion.insert(
-        code: 'USD',
-        name: 'Dólar estadounidense',
-        symbol: r'$',
-        decimalDigits: const Value(3),
-      ),
-    );
+    await database
+        .into(database.currencies)
+        .insert(
+          CurrenciesCompanion.insert(
+            code: 'USD',
+            name: 'Dólar estadounidense',
+            symbol: r'$',
+            decimalDigits: const Value(3),
+          ),
+        );
   });
 
   tearDown(() async {
@@ -44,15 +48,17 @@ void main() {
     bool isActive = true,
     bool trackInventory = true,
   }) async {
-    await database.into(database.products).insert(
-      ProductsCompanion.insert(
-        id: id,
-        sku: sku,
-        name: name,
-        isActive: Value(isActive),
-        trackInventory: Value(trackInventory),
-      ),
-    );
+    await database
+        .into(database.products)
+        .insert(
+          ProductsCompanion.insert(
+            id: id,
+            sku: sku,
+            name: name,
+            isActive: Value(isActive),
+            trackInventory: Value(trackInventory),
+          ),
+        );
   }
 
   Future<void> addPrice({
@@ -60,28 +66,22 @@ void main() {
     required String currencyCode,
     required int amountMinorUnits,
   }) async {
-    await database.into(database.productPrices).insert(
-      ProductPricesCompanion.insert(
-        productId: productId,
-        currencyCode: currencyCode,
-        amountMinorUnits: amountMinorUnits,
-      ),
-    );
+    await database
+        .into(database.productPrices)
+        .insert(
+          ProductPricesCompanion.insert(
+            productId: productId,
+            currencyCode: currencyCode,
+            amountMinorUnits: amountMinorUnits,
+          ),
+        );
   }
 
   group('DriftSaleLineCatalogRepository', () {
     test('devuelve productos activos ordenados por nombre', () async {
-      await createProduct(
-        id: 'product-2',
-        sku: 'P-002',
-        name: 'Zanahoria',
-      );
+      await createProduct(id: 'product-2', sku: 'P-002', name: 'Zanahoria');
 
-      await createProduct(
-        id: 'product-1',
-        sku: 'P-001',
-        name: 'Arroz',
-      );
+      await createProduct(id: 'product-1', sku: 'P-001', name: 'Arroz');
 
       await createProduct(
         id: 'product-inactive',
@@ -92,19 +92,15 @@ void main() {
 
       final catalog = await repository.getCatalog('CUP');
 
-      expect(
-        catalog.products.map((product) => product.id).toList(),
-        ['product-1', 'product-2'],
-      );
+      expect(catalog.products.map((product) => product.id).toList(), [
+        'product-1',
+        'product-2',
+      ]);
       expect(catalog.products.every((product) => product.isActive), isTrue);
     });
 
     test('devuelve precios únicamente de la moneda solicitada', () async {
-      await createProduct(
-        id: 'product-1',
-        sku: 'P-001',
-        name: 'Producto',
-      );
+      await createProduct(id: 'product-1', sku: 'P-001', name: 'Producto');
 
       await addPrice(
         productId: 'product-1',
@@ -126,11 +122,7 @@ void main() {
     });
 
     test('normaliza el código de moneda recibido', () async {
-      await createProduct(
-        id: 'product-1',
-        sku: 'P-001',
-        name: 'Producto',
-      );
+      await createProduct(id: 'product-1', sku: 'P-001', name: 'Producto');
 
       await addPrice(
         productId: 'product-1',
@@ -151,15 +143,17 @@ void main() {
         name: 'Producto con inventario',
       );
 
-      await database.into(database.inventoryMovements).insert(
-        InventoryMovementsCompanion.insert(
-          id: 'movement-1',
-          productId: 'product-1',
-          movementType: 'entry',
-          quantityMilliUnits: 2500,
-          reason: 'Entrada de prueba',
-        ),
-      );
+      await database
+          .into(database.inventoryMovements)
+          .insert(
+            InventoryMovementsCompanion.insert(
+              id: 'movement-1',
+              productId: 'product-1',
+              movementType: 'entry',
+              quantityMilliUnits: 2500,
+              reason: 'Entrada de prueba',
+            ),
+          );
 
       final catalog = await repository.getCatalog('CUP');
 

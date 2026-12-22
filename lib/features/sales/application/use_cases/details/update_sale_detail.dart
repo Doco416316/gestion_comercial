@@ -12,10 +12,8 @@ class UpdateSaleDetail {
     required String productId,
     required int quantityMilliUnits,
     required int unitPriceMinorUnits,
-    PurchaseAdjustmentInput discount =
-        const PurchaseAdjustmentInput.fixed(0),
-    PurchaseAdjustmentInput tax =
-        const PurchaseAdjustmentInput.fixed(0),
+    PurchaseAdjustmentInput discount = const PurchaseAdjustmentInput.fixed(0),
+    PurchaseAdjustmentInput tax = const PurchaseAdjustmentInput.fixed(0),
   }) {
     return _repository.updateDetail(
       saleId: saleId,

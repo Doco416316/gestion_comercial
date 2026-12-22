@@ -9,10 +9,10 @@ final class SupplierPaymentDraft {
     required String paymentMethod,
     String? reference,
     String? notes,
-  })  : currencyCode = currencyCode.trim().toUpperCase(),
-        paymentMethod = paymentMethod.trim(),
-        reference = _normalizeOptional(reference),
-        notes = _normalizeOptional(notes) {
+  }) : currencyCode = currencyCode.trim().toUpperCase(),
+       paymentMethod = paymentMethod.trim(),
+       reference = _normalizeOptional(reference),
+       notes = _normalizeOptional(notes) {
     if (purchaseId.trim().isEmpty) {
       throw const InvalidSupplierPayment(
         'El identificador de la compra es obligatorio.',
@@ -26,9 +26,7 @@ final class SupplierPaymentDraft {
     }
 
     if (!RegExp(r'^[A-Z]{3}$').hasMatch(this.currencyCode)) {
-      throw const InvalidSupplierPayment(
-        'El código de moneda no es válido.',
-      );
+      throw const InvalidSupplierPayment('El código de moneda no es válido.');
     }
 
     if (this.paymentMethod.isEmpty || this.paymentMethod.length > 40) {

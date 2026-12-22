@@ -163,8 +163,12 @@ class _PurchaseReceiptPageState extends ConsumerState<PurchaseReceiptPage> {
 
   @override
   Widget build(BuildContext context) {
-    final purchaseAsync = ref.watch(domainPurchaseByIdProvider(widget.purchaseId));
-    final detailsAsync = ref.watch(domainPurchaseDetailsProvider(widget.purchaseId));
+    final purchaseAsync = ref.watch(
+      domainPurchaseByIdProvider(widget.purchaseId),
+    );
+    final detailsAsync = ref.watch(
+      domainPurchaseDetailsProvider(widget.purchaseId),
+    );
     final receivedAsync = ref.watch(
       domainPurchaseReceivedQuantitiesProvider(widget.purchaseId),
     );
@@ -318,7 +322,10 @@ class _PurchaseReceiptPageState extends ConsumerState<PurchaseReceiptPage> {
     );
   }
 
-  Widget _buildProductField(domain_detail.PurchaseDetail detail, int alreadyReceived) {
+  Widget _buildProductField(
+    domain_detail.PurchaseDetail detail,
+    int alreadyReceived,
+  ) {
     final pending = detail.quantityMilliUnits - alreadyReceived;
 
     return Card(

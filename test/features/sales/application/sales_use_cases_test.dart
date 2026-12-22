@@ -162,9 +162,7 @@ void main() {
 
   group('WatchSaleDetails', () {
     test('observa los detalles de la venta', () async {
-      final result = await WatchSaleDetails(repository)
-          .call('sale-1')
-          .first;
+      final result = await WatchSaleDetails(repository).call('sale-1').first;
 
       expect(result, [detail]);
       expect(repository.calls['watchDetails'], 'sale-1');
@@ -182,9 +180,7 @@ void main() {
 
   group('WatchSalePayments', () {
     test('observa los pagos de la venta', () async {
-      final result = await WatchSalePayments(repository)
-          .call('sale-1')
-          .first;
+      final result = await WatchSalePayments(repository).call('sale-1').first;
 
       expect(result, [payment]);
       expect(repository.calls['watchPayments'], 'sale-1');
@@ -202,9 +198,7 @@ void main() {
 
   group('WatchSaleRefunds', () {
     test('observa las devoluciones de la venta', () async {
-      final result = await WatchSaleRefunds(repository)
-          .call('sale-1')
-          .first;
+      final result = await WatchSaleRefunds(repository).call('sale-1').first;
 
       expect(result, [refund]);
       expect(repository.calls['watchRefunds'], 'sale-1');
@@ -347,10 +341,8 @@ void main() {
 
   group('RemoveSaleDetail', () {
     test('delega la eliminación de la línea', () async {
-      await RemoveSaleDetail(repository).call(
-        saleId: 'sale-1',
-        detailId: 'detail-1',
-      );
+      await RemoveSaleDetail(repository)
+          .call(saleId: 'sale-1', detailId: 'detail-1');
 
       expect(repository.calls['removeDetail'], {
         'saleId': 'sale-1',
@@ -396,10 +388,8 @@ void main() {
 
   group('CancelSale', () {
     test('delega el identificador y el motivo', () async {
-      await CancelSale(repository).call(
-        saleId: 'sale-1',
-        reason: 'Cancelación solicitada',
-      );
+      await CancelSale(repository)
+          .call(saleId: 'sale-1', reason: 'Cancelación solicitada');
 
       expect(repository.calls['cancelSale'], {
         'saleId': 'sale-1',
@@ -469,8 +459,7 @@ void main() {
 
   group('GetSaleOutstandingBalance', () {
     test('devuelve el saldo pendiente', () async {
-      final result = await GetSaleOutstandingBalance(repository)
-          .call('sale-1');
+      final result = await GetSaleOutstandingBalance(repository).call('sale-1');
 
       expect(result, 5000);
       expect(repository.calls['getOutstandingBalance'], 'sale-1');
@@ -488,8 +477,7 @@ void main() {
 
   group('GetSaleRefundableBalance', () {
     test('devuelve el saldo reembolsable', () async {
-      final result = await GetSaleRefundableBalance(repository)
-          .call('sale-1');
+      final result = await GetSaleRefundableBalance(repository).call('sale-1');
 
       expect(result, 4000);
       expect(repository.calls['getRefundableBalance'], 'sale-1');
@@ -630,10 +618,8 @@ class FakeSalesRepository implements SalesRepository {
     required String productId,
     required int quantityMilliUnits,
     required int unitPriceMinorUnits,
-    PurchaseAdjustmentInput discount =
-        const PurchaseAdjustmentInput.fixed(0),
-    PurchaseAdjustmentInput tax =
-        const PurchaseAdjustmentInput.fixed(0),
+    PurchaseAdjustmentInput discount = const PurchaseAdjustmentInput.fixed(0),
+    PurchaseAdjustmentInput tax = const PurchaseAdjustmentInput.fixed(0),
   }) async {
     calls['addDetail'] = {
       'saleId': saleId,
@@ -653,10 +639,8 @@ class FakeSalesRepository implements SalesRepository {
     required String productId,
     required int quantityMilliUnits,
     required int unitPriceMinorUnits,
-    PurchaseAdjustmentInput discount =
-        const PurchaseAdjustmentInput.fixed(0),
-    PurchaseAdjustmentInput tax =
-        const PurchaseAdjustmentInput.fixed(0),
+    PurchaseAdjustmentInput discount = const PurchaseAdjustmentInput.fixed(0),
+    PurchaseAdjustmentInput tax = const PurchaseAdjustmentInput.fixed(0),
   }) async {
     calls['updateDetail'] = {
       'saleId': saleId,
@@ -674,10 +658,7 @@ class FakeSalesRepository implements SalesRepository {
     required String saleId,
     required String detailId,
   }) async {
-    calls['removeDetail'] = {
-      'saleId': saleId,
-      'detailId': detailId,
-    };
+    calls['removeDetail'] = {'saleId': saleId, 'detailId': detailId};
   }
 
   @override
@@ -715,10 +696,7 @@ class FakeSalesRepository implements SalesRepository {
     required String saleId,
     required String reason,
   }) async {
-    calls['cancelSale'] = {
-      'saleId': saleId,
-      'reason': reason,
-    };
+    calls['cancelSale'] = {'saleId': saleId, 'reason': reason};
   }
 
   @override

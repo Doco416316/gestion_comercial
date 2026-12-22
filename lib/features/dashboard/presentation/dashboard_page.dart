@@ -75,7 +75,9 @@ class DashboardPage extends ConsumerWidget {
         title: 'Compras confirmadas',
         icon: Icons.shopping_bag_outlined,
         value: purchases.whenData(
-          (items) => items.where((item) => item.status == PurchaseStatus.confirmed).length,
+          (items) => items
+              .where((item) => item.status == PurchaseStatus.confirmed)
+              .length,
         ),
         route: '/purchases',
         onRetry: () => ref.invalidate(domainPurchasesStreamProvider),
@@ -84,7 +86,8 @@ class DashboardPage extends ConsumerWidget {
         title: 'Compras en borrador',
         icon: Icons.pending_actions_outlined,
         value: purchases.whenData(
-          (items) => items.where((item) => item.status == PurchaseStatus.draft).length,
+          (items) =>
+              items.where((item) => item.status == PurchaseStatus.draft).length,
         ),
         route: '/purchases',
         onRetry: () => ref.invalidate(domainPurchasesStreamProvider),
@@ -102,7 +105,9 @@ class DashboardPage extends ConsumerWidget {
         title: 'Compras canceladas',
         icon: Icons.remove_shopping_cart_outlined,
         value: purchases.whenData(
-          (items) => items.where((item) => item.status == PurchaseStatus.cancelled).length,
+          (items) => items
+              .where((item) => item.status == PurchaseStatus.cancelled)
+              .length,
         ),
         route: '/purchases',
         onRetry: () => ref.invalidate(domainPurchasesStreamProvider),

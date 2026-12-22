@@ -50,8 +50,7 @@ abstract interface class SalesRepository {
     required String productId,
     required int quantityMilliUnits,
     required int unitPriceMinorUnits,
-    PurchaseAdjustmentInput discount =
-        const PurchaseAdjustmentInput.fixed(0),
+    PurchaseAdjustmentInput discount = const PurchaseAdjustmentInput.fixed(0),
     PurchaseAdjustmentInput tax = const PurchaseAdjustmentInput.fixed(0),
   });
 
@@ -61,15 +60,11 @@ abstract interface class SalesRepository {
     required String productId,
     required int quantityMilliUnits,
     required int unitPriceMinorUnits,
-    PurchaseAdjustmentInput discount =
-        const PurchaseAdjustmentInput.fixed(0),
+    PurchaseAdjustmentInput discount = const PurchaseAdjustmentInput.fixed(0),
     PurchaseAdjustmentInput tax = const PurchaseAdjustmentInput.fixed(0),
   });
 
-  Future<void> removeDetail({
-    required String saleId,
-    required String detailId,
-  });
+  Future<void> removeDetail({required String saleId, required String detailId});
 
   Future<void> deleteDraft(String saleId);
 
@@ -84,10 +79,7 @@ abstract interface class SalesRepository {
     String? paymentNotes,
   });
 
-  Future<void> cancelSale({
-    required String saleId,
-    required String reason,
-  });
+  Future<void> cancelSale({required String saleId, required String reason});
 
   Future<String> registerPayment({
     required String saleId,
