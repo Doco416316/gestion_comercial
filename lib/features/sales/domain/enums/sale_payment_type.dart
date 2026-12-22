@@ -1,0 +1,1 @@
+enum SalePaymentType { cash, credit }

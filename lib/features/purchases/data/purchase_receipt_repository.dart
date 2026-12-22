@@ -2,25 +2,19 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
+import '../domain/value_objects/purchase_receipt_line_input.dart';
+import '../domain/errors/purchase_errors.dart';
 
-/// Una línea que se recibirá de una compra.
-class PurchaseReceiptLineInput {
-  const PurchaseReceiptLineInput({
-    required this.purchaseDetailId,
-    required this.quantityMilliUnits,
-  });
-
-  final String purchaseDetailId;
-  final int quantityMilliUnits;
-}
+export '../domain/value_objects/purchase_receipt_line_input.dart'
+    show PurchaseReceiptLineInput;
 
 /// Gestiona las recepciones parciales y completas de compras.
 ///
-/// Cada recepción y sus movimientos de inventario se registran
-/// dentro de una única transacción.
+/// Cada recepciÃƒÂ³n y sus movimientos de inventario se registran
+/// dentro de una ÃƒÂºnica transacciÃƒÂ³n.
 ///
 /// Los movimientos de inventario son insertados antes de los
-/// detalles de recepción para respetar la inmutabilidad de estos.
+/// detalles de recepciÃƒÂ³n para respetar la inmutabilidad de estos.
 class PurchaseReceiptRepository {
   PurchaseReceiptRepository(this._database);
 
@@ -28,19 +22,19 @@ class PurchaseReceiptRepository {
 
   static const Uuid _uuid = Uuid();
 
-  /// Registra una recepción completa o parcial.
+  /// Registra una recepciÃƒÂ³n completa o parcial.
   ///
   /// Reglas:
   /// - La compra debe estar confirmada.
-  /// - Debe contener al menos una línea.
-  /// - No se permiten líneas duplicadas.
+  /// - Debe contener al menos una lÃƒÂ­nea.
+  /// - No se permiten lÃƒÂ­neas duplicadas.
   /// - La cantidad recibida debe ser positiva.
   /// - No se puede superar la cantidad pendiente.
   /// - Los productos que controlan inventario generan
   ///   un movimiento de entrada.
   /// - Los productos que no controlan inventario no generan
   ///   movimientos.
-  /// - Toda la operación es atómica.
+  /// - Toda la operaciÃƒÂ³n es atÃƒÂ³mica.
   Future<String> createReceipt({
     required String purchaseId,
     required List<PurchaseReceiptLineInput> lines,
@@ -53,7 +47,7 @@ class PurchaseReceiptRepository {
     }
 
     if (lines.isEmpty) {
-      throw ArgumentError('La recepción debe contener al menos una línea.');
+      throw ArgumentError('La recepciÃƒÂ³n debe contener al menos una lÃƒÂ­nea.');
     }
 
     final normalizedReference = _normalizeOptional(reference);
@@ -62,19 +56,15 @@ class PurchaseReceiptRepository {
     final detailIds = <String>{};
 
     for (final line in lines) {
-      if (line.purchaseDetailId.trim().isEmpty) {
-        throw ArgumentError(
-          'El identificador del detalle de compra es obligatorio.',
-        );
-      }
-
-      if (line.quantityMilliUnits <= 0) {
-        throw ArgumentError('La cantidad recibida debe ser mayor que cero.');
+      try {
+        line.validate();
+      } on InvalidPurchaseReceipt catch (error) {
+        throw ArgumentError(error.message);
       }
 
       if (!detailIds.add(line.purchaseDetailId)) {
         throw ArgumentError(
-          'No se permiten líneas duplicadas en una misma recepción.',
+          'No se permiten lÃƒÂ­neas duplicadas en una misma recepciÃƒÂ³n.',
         );
       }
     }
@@ -99,91 +89,12 @@ class PurchaseReceiptRepository {
         _database.purchaseDetails,
       )..where((table) => table.purchaseId.equals(purchaseId))).get();
 
-      if (purchaseDetails.isEmpty) {
-        throw StateError('La compra no contiene detalles.');
-      }
-
       final detailsById = {
         for (final detail in purchaseDetails) detail.id: detail,
       };
 
-      // Calcula las cantidades recibidas anteriormente.
-      final receivedRows = await _database
-          .select(_database.purchaseReceiptDetails)
-          .join([
-            innerJoin(
-              _database.purchaseReceipts,
-              _database.purchaseReceipts.id.equalsExp(
-                _database.purchaseReceiptDetails.receiptId,
-              ),
-            ),
-          ])
-          .get();
+      final receivedQuantities = await getReceivedQuantities(purchaseId);
 
-      final receivedByDetail = <String, int>{};
-
-      for (final row in receivedRows) {
-        final receipt = row.readTable(_database.purchaseReceipts);
-
-        if (receipt.purchaseId != purchaseId) {
-          continue;
-        }
-
-        final detail = row.readTable(_database.purchaseReceiptDetails);
-
-        final current = receivedByDetail[detail.purchaseDetailId] ?? 0;
-
-        if (current > 9223372036854775807 - detail.quantityMilliUnits) {
-          throw StateError(
-            'El acumulado de cantidades recibidas supera el límite permitido.',
-          );
-        }
-
-        receivedByDetail[detail.purchaseDetailId] =
-            current + detail.quantityMilliUnits;
-      }
-
-      // Validar todas las líneas antes de insertar registros.
-      for (final line in lines) {
-        final purchaseDetail = detailsById[line.purchaseDetailId];
-
-        if (purchaseDetail == null) {
-          throw StateError(
-            'El detalle ${line.purchaseDetailId} no pertenece a esta compra.',
-          );
-        }
-
-        final alreadyReceived = receivedByDetail[line.purchaseDetailId] ?? 0;
-
-        if (alreadyReceived > purchaseDetail.quantityMilliUnits ||
-            line.quantityMilliUnits >
-                purchaseDetail.quantityMilliUnits - alreadyReceived) {
-          throw StateError(
-            'La cantidad recibida supera la cantidad pendiente '
-            'del producto ${purchaseDetail.productNameSnapshot}.',
-          );
-        }
-
-        final product =
-            await (_database.select(_database.products)
-                  ..where((table) => table.id.equals(purchaseDetail.productId)))
-                .getSingleOrNull();
-
-        if (product == null) {
-          throw StateError(
-            'No existe el producto asociado al detalle de compra.',
-          );
-        }
-
-        if (product.trackInventory && !product.isActive) {
-          throw StateError(
-            'No se puede recibir inventario de un producto inactivo: '
-            '${product.name}.',
-          );
-        }
-      }
-
-      // Crear la cabecera de recepción.
       await _database
           .into(_database.purchaseReceipts)
           .insert(
@@ -196,33 +107,59 @@ class PurchaseReceiptRepository {
             ),
           );
 
-      // Crear movimientos y detalles.
-      // El movimiento debe existir antes del detalle que lo referencia.
       for (final line in lines) {
-        final purchaseDetail = detailsById[line.purchaseDetailId]!;
+        final detail = detailsById[line.purchaseDetailId];
+
+        if (detail == null) {
+          throw StateError(
+            'El detalle ${line.purchaseDetailId} no pertenece a la compra.',
+          );
+        }
+
+        final alreadyReceived = receivedQuantities[line.purchaseDetailId] ?? 0;
+        final pending = detail.quantityMilliUnits - alreadyReceived;
+
+        if (line.quantityMilliUnits > pending) {
+          throw StateError(
+            'La cantidad recibida supera la cantidad pendiente del producto '
+            '${detail.productNameSnapshot}.',
+          );
+        }
 
         final product =
             await (_database.select(_database.products)
-                  ..where((table) => table.id.equals(purchaseDetail.productId)))
-                .getSingle();
+                  ..where((table) => table.id.equals(detail.productId)))
+                .getSingleOrNull();
 
-        String? movementId;
+        if (product == null) {
+          throw StateError('El producto de la compra ya no existe.');
+        }
+
+        if (!product.isActive && product.trackInventory) {
+          throw StateError(
+            'No se puede recibir un producto inactivo que controla inventario.',
+          );
+        }
+
+        String? inventoryMovementId;
 
         if (product.trackInventory) {
-          movementId = _uuid.v4();
+          inventoryMovementId = _uuid.v4();
 
           await _database
               .into(_database.inventoryMovements)
               .insert(
                 InventoryMovementsCompanion.insert(
-                  id: movementId,
-                  productId: purchaseDetail.productId,
+                  id: inventoryMovementId,
+                  productId: detail.productId,
                   movementType: 'entry',
                   quantityMilliUnits: line.quantityMilliUnits,
-                  reason: 'Recepción de compra',
+                  reason:
+                      'RecepciÃƒÂ³n de compra ${detail.productNameSnapshot}',
                   reference: Value(
-                    'receipt:$receiptId;detail:${line.purchaseDetailId}',
-                  ),
+  'receipt:$receiptId;detail:${line.purchaseDetailId}',
+),
+                  createdAt: Value(date),
                 ),
               );
         }
@@ -235,7 +172,7 @@ class PurchaseReceiptRepository {
                 receiptId: receiptId,
                 purchaseDetailId: line.purchaseDetailId,
                 quantityMilliUnits: line.quantityMilliUnits,
-                inventoryMovementId: Value(movementId),
+                inventoryMovementId: Value(inventoryMovementId),
               ),
             );
       }
@@ -244,7 +181,6 @@ class PurchaseReceiptRepository {
     return receiptId;
   }
 
-  /// Observa las recepciones de una compra.
   Stream<List<PurchaseReceipt>> watchByPurchase(String purchaseId) {
     return (_database.select(_database.purchaseReceipts)
           ..where((table) => table.purchaseId.equals(purchaseId))
@@ -255,7 +191,6 @@ class PurchaseReceiptRepository {
         .watch();
   }
 
-  /// Obtiene las recepciones de una compra.
   Future<List<PurchaseReceipt>> getByPurchase(String purchaseId) {
     return (_database.select(_database.purchaseReceipts)
           ..where((table) => table.purchaseId.equals(purchaseId))
@@ -266,58 +201,39 @@ class PurchaseReceiptRepository {
         .get();
   }
 
-  /// Obtiene los detalles de una recepción.
   Future<List<PurchaseReceiptDetail>> getReceiptDetails(String receiptId) {
     return (_database.select(
       _database.purchaseReceiptDetails,
     )..where((table) => table.receiptId.equals(receiptId))).get();
   }
 
-  /// Devuelve las cantidades recibidas acumuladas por detalle de compra.
-  ///
-  /// La clave es purchaseDetailId y el valor es quantityMilliUnits.
   Future<Map<String, int>> getReceivedQuantities(String purchaseId) async {
-    final rows = await _database.select(_database.purchaseReceiptDetails).join([
+    final query = _database.select(_database.purchaseReceiptDetails).join([
       innerJoin(
         _database.purchaseReceipts,
         _database.purchaseReceipts.id.equalsExp(
           _database.purchaseReceiptDetails.receiptId,
         ),
       ),
-    ]).get();
+    ])..where(_database.purchaseReceipts.purchaseId.equals(purchaseId));
 
-    final result = <String, int>{};
+    final rows = await query.get();
+    final quantities = <String, int>{};
 
     for (final row in rows) {
-      final receipt = row.readTable(_database.purchaseReceipts);
-
-      if (receipt.purchaseId != purchaseId) {
-        continue;
-      }
-
       final detail = row.readTable(_database.purchaseReceiptDetails);
-
-      final current = result[detail.purchaseDetailId] ?? 0;
-
-      if (current > 9223372036854775807 - detail.quantityMilliUnits) {
-        throw StateError(
-          'El acumulado de cantidades recibidas supera el límite permitido.',
-        );
-      }
-
-      result[detail.purchaseDetailId] = current + detail.quantityMilliUnits;
+      quantities.update(
+        detail.purchaseDetailId,
+        (current) => current + detail.quantityMilliUnits,
+        ifAbsent: () => detail.quantityMilliUnits,
+      );
     }
 
-    return result;
+    return quantities;
   }
 
-  String? _normalizeOptional(String? value) {
+  static String? _normalizeOptional(String? value) {
     final normalized = value?.trim();
-
-    if (normalized == null || normalized.isEmpty) {
-      return null;
-    }
-
-    return normalized;
+    return normalized == null || normalized.isEmpty ? null : normalized;
   }
 }

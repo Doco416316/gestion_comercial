@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/domain/repositories/exchange_rate_lookup_repository.dart';
 import '../../settings/data/exchange_rate_repository.dart';
 
 /// Registra y consulta pagos realizados a proveedores.
@@ -13,12 +14,12 @@ import '../../settings/data/exchange_rate_repository.dart';
 class SupplierPaymentRepository {
   SupplierPaymentRepository(
     this._database, {
-    ExchangeRateRepository? exchangeRateRepository,
+    ExchangeRateLookupRepository? exchangeRateRepository,
   }) : _exchangeRateRepository =
            exchangeRateRepository ?? ExchangeRateRepository(_database);
 
   final AppDatabase _database;
-  final ExchangeRateRepository _exchangeRateRepository;
+  final ExchangeRateLookupRepository _exchangeRateRepository;
 
   static final BigInt _maxSqliteInteger = BigInt.parse('9223372036854775807');
 

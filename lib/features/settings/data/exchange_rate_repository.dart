@@ -3,8 +3,9 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/domain/repositories/exchange_rate_lookup_repository.dart';
 
-class ExchangeRateRepository {
+class ExchangeRateRepository implements ExchangeRateLookupRepository {
   ExchangeRateRepository(this._database);
 
   final AppDatabase _database;
@@ -116,6 +117,7 @@ class ExchangeRateRepository {
     return query.getSingleOrNull();
   }
 
+  @override
   Future<Decimal?> getRateToBaseForDate({
     required String currencyCode,
     required DateTime date,

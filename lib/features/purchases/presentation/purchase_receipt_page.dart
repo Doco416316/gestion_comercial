@@ -2,8 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
-import '../data/purchase_receipt_repository.dart';
+import '../domain/entities/purchase.dart' as domain_purchase;
+import '../domain/entities/purchase_detail.dart' as domain_detail;
+import '../domain/enums/purchase_status.dart';
+import '../domain/value_objects/purchase_receipt_line_input.dart';
+
 import 'providers/purchase_providers.dart';
 
 class PurchaseReceiptPage extends ConsumerStatefulWidget {
@@ -35,7 +38,7 @@ class _PurchaseReceiptPageState extends ConsumerState<PurchaseReceiptPage> {
     super.dispose();
   }
 
-  TextEditingController _controllerFor(PurchaseDetail detail) {
+  TextEditingController _controllerFor(domain_detail.PurchaseDetail detail) {
     return _quantityControllers.putIfAbsent(
       detail.id,
       () => TextEditingController(text: '0'),
@@ -88,8 +91,8 @@ class _PurchaseReceiptPageState extends ConsumerState<PurchaseReceiptPage> {
   }
 
   Future<void> _save(
-    Purchase purchase,
-    List<PurchaseDetail> details,
+    domain_purchase.Purchase purchase,
+    List<domain_detail.PurchaseDetail> details,
     Map<String, int> receivedQuantities,
   ) async {
     if (_saving || !_formKey.currentState!.validate()) return;
@@ -122,8 +125,8 @@ class _PurchaseReceiptPageState extends ConsumerState<PurchaseReceiptPage> {
 
     try {
       await ref
-          .read(purchaseReceiptRepositoryProvider)
-          .createReceipt(
+          .read(createPurchaseReceiptUseCaseProvider)
+          .call(
             purchaseId: purchase.id,
             lines: lines,
             receivedAt: _receivedAt,
@@ -160,10 +163,10 @@ class _PurchaseReceiptPageState extends ConsumerState<PurchaseReceiptPage> {
 
   @override
   Widget build(BuildContext context) {
-    final purchaseAsync = ref.watch(purchaseByIdProvider(widget.purchaseId));
-    final detailsAsync = ref.watch(purchaseDetailsProvider(widget.purchaseId));
+    final purchaseAsync = ref.watch(domainPurchaseByIdProvider(widget.purchaseId));
+    final detailsAsync = ref.watch(domainPurchaseDetailsProvider(widget.purchaseId));
     final receivedAsync = ref.watch(
-      purchaseReceivedQuantitiesProvider(widget.purchaseId),
+      domainPurchaseReceivedQuantitiesProvider(widget.purchaseId),
     );
 
     return Scaffold(
@@ -176,7 +179,7 @@ class _PurchaseReceiptPageState extends ConsumerState<PurchaseReceiptPage> {
             return _loadError('La compra ya no existe.');
           }
 
-          if (purchase.status != 'confirmed') {
+          if (purchase.status != PurchaseStatus.confirmed) {
             return _loadError(
               'Solo se pueden registrar recepciones de compras confirmadas.',
             );
@@ -200,8 +203,8 @@ class _PurchaseReceiptPageState extends ConsumerState<PurchaseReceiptPage> {
   }
 
   Widget _buildForm(
-    Purchase purchase,
-    List<PurchaseDetail> details,
+    domain_purchase.Purchase purchase,
+    List<domain_detail.PurchaseDetail> details,
     Map<String, int> received,
   ) {
     final pendingDetails = details.where((detail) {
@@ -315,7 +318,7 @@ class _PurchaseReceiptPageState extends ConsumerState<PurchaseReceiptPage> {
     );
   }
 
-  Widget _buildProductField(PurchaseDetail detail, int alreadyReceived) {
+  Widget _buildProductField(domain_detail.PurchaseDetail detail, int alreadyReceived) {
     final pending = detail.quantityMilliUnits - alreadyReceived;
 
     return Card(

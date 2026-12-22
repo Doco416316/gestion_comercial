@@ -3,7 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
+import '../../../core/domain/entities/currency.dart' as domain_currency;
+import '../domain/entities/purchase.dart' as domain_purchase;
+import '../domain/entities/supplier_payment.dart' as domain_payment;
+import '../domain/enums/purchase_status.dart';
+import '../domain/value_objects/supplier_payment_draft.dart';
 import 'providers/purchase_providers.dart';
 
 class PurchasePaymentPage extends ConsumerStatefulWidget {
@@ -93,7 +97,7 @@ class _PurchasePaymentPageState extends ConsumerState<PurchasePaymentPage> {
     return '$whole.$fraction';
   }
 
-  String _currencyAmount(int amount, Currency? currency) {
+  String _currencyAmount(int amount, domain_currency.Currency? currency) {
     final digits = currency?.decimalDigits ?? 2;
     final symbol = currency?.symbol ?? currency?.code ?? '';
     return '${_formatAmount(amount, digits)} $symbol'.trim();
@@ -119,7 +123,10 @@ class _PurchasePaymentPageState extends ConsumerState<PurchasePaymentPage> {
     }
   }
 
-  Future<void> _save(Purchase purchase, Currency currency) async {
+  Future<void> _save(
+    domain_purchase.Purchase purchase,
+    domain_currency.Currency currency,
+  ) async {
     if (_saving || !_formKey.currentState!.validate()) return;
 
     final amount = _parseAmount(_amountController.text, currency.decimalDigits);
@@ -130,15 +137,17 @@ class _PurchasePaymentPageState extends ConsumerState<PurchasePaymentPage> {
 
     try {
       await ref
-          .read(supplierPaymentRepositoryProvider)
-          .registerPayment(
-            purchaseId: purchase.id,
-            amountMinorUnits: amount,
-            currencyCode: currency.code,
-            paymentDate: _paymentDate,
-            paymentMethod: _paymentMethod,
-            reference: _referenceController.text.trim(),
-            notes: _notesController.text.trim(),
+          .read(registerSupplierPaymentUseCaseProvider)
+          .call(
+            SupplierPaymentDraft(
+              purchaseId: purchase.id,
+              amountMinorUnits: amount,
+              currencyCode: currency.code,
+              paymentDate: _paymentDate,
+              paymentMethod: _paymentMethod,
+              reference: _referenceController.text.trim(),
+              notes: _notesController.text.trim(),
+            ),
           );
 
       if (!mounted) return;
@@ -170,9 +179,11 @@ class _PurchasePaymentPageState extends ConsumerState<PurchasePaymentPage> {
 
   @override
   Widget build(BuildContext context) {
-    final purchaseAsync = ref.watch(purchaseByIdProvider(widget.purchaseId));
+    final purchaseAsync = ref.watch(
+      domainPurchaseByIdProvider(widget.purchaseId),
+    );
     final paymentsAsync = ref.watch(
-      purchasePaymentsProvider(widget.purchaseId),
+      domainPurchasePaymentsProvider(widget.purchaseId),
     );
     final currenciesAsync = ref.watch(purchaseCurrenciesProvider);
 
@@ -185,7 +196,7 @@ class _PurchasePaymentPageState extends ConsumerState<PurchasePaymentPage> {
           if (purchase == null) {
             return _loadError('La compra ya no existe.');
           }
-          if (purchase.status != 'confirmed') {
+          if (purchase.status != PurchaseStatus.confirmed) {
             return _loadError('Solo se pueden pagar compras confirmadas.');
           }
 
@@ -207,9 +218,9 @@ class _PurchasePaymentPageState extends ConsumerState<PurchasePaymentPage> {
   }
 
   Widget _buildContent(
-    Purchase purchase,
-    List<SupplierPayment> payments,
-    List<Currency> currencies,
+    domain_purchase.Purchase purchase,
+    List<domain_payment.SupplierPayment> payments,
+    List<domain_currency.Currency> currencies,
   ) {
     final paid = payments.fold<int>(
       0,

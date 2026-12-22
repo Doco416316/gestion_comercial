@@ -2,7 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
+import '../../../core/domain/entities/currency.dart' as domain_currency;
+import '../domain/entities/purchase.dart';
+import '../domain/entities/purchase_detail.dart';
+import '../domain/entities/purchase_receipt.dart';
+import '../domain/entities/supplier_payment.dart';
+import '../domain/enums/purchase_status.dart';
 import 'providers/purchase_providers.dart';
 
 class PurchaseDetailPage extends ConsumerWidget {
@@ -12,13 +17,13 @@ class PurchaseDetailPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final purchaseAsync = ref.watch(purchaseByIdProvider(purchaseId));
-    final detailsAsync = ref.watch(purchaseDetailsProvider(purchaseId));
-    final receiptsAsync = ref.watch(purchaseReceiptsProvider(purchaseId));
+    final purchaseAsync = ref.watch(domainPurchaseByIdProvider(purchaseId));
+    final detailsAsync = ref.watch(domainPurchaseDetailsProvider(purchaseId));
+    final receiptsAsync = ref.watch(domainPurchaseReceiptsProvider(purchaseId));
     final receivedQuantitiesAsync = ref.watch(
-      purchaseReceivedQuantitiesProvider(purchaseId),
+      domainPurchaseReceivedQuantitiesProvider(purchaseId),
     );
-    final paymentsAsync = ref.watch(purchasePaymentsProvider(purchaseId));
+    final paymentsAsync = ref.watch(domainPurchasePaymentsProvider(purchaseId));
     final suppliersAsync = ref.watch(purchaseSuppliersProvider);
     final currenciesAsync = ref.watch(purchaseCurrenciesProvider);
 
@@ -117,8 +122,8 @@ class PurchaseDetailPage extends ConsumerWidget {
     List<PurchaseReceipt> receipts,
     Map<String, int> receivedQuantities,
     List<SupplierPayment> payments,
-    Currency? currency,
-    List<Currency> currencies,
+    domain_currency.Currency? currency,
+    List<domain_currency.Currency> currencies,
     String supplierName,
   ) {
     final paid = payments.fold<int>(
@@ -126,8 +131,8 @@ class PurchaseDetailPage extends ConsumerWidget {
       (total, payment) => total + payment.appliedAmountMinorUnits,
     );
     final balance = purchase.totalMinorUnits - paid;
-    final isDraft = purchase.status == 'draft';
-    final isConfirmed = purchase.status == 'confirmed';
+    final isDraft = purchase.status == PurchaseStatus.draft;
+    final isConfirmed = purchase.status == PurchaseStatus.confirmed;
     final hasPendingProducts = details.any(
       (detail) =>
           (receivedQuantities[detail.id] ?? 0) < detail.quantityMilliUnits,
@@ -407,7 +412,7 @@ class PurchaseDetailPage extends ConsumerWidget {
                 ),
               ),
             ),
-            if (purchase.status == 'cancelled') ...[
+            if (purchase.status == PurchaseStatus.cancelled) ...[
               const SizedBox(height: 12),
               const Card(
                 child: Padding(
@@ -442,15 +447,14 @@ class PurchaseDetailPage extends ConsumerWidget {
 class _StatusChip extends StatelessWidget {
   const _StatusChip({required this.status});
 
-  final String status;
+  final PurchaseStatus status;
 
   @override
   Widget build(BuildContext context) {
-    final label = switch (status) {
-      'draft' => 'Borrador',
-      'confirmed' => 'Confirmada',
-      'cancelled' => 'Anulada',
-      _ => status,
+    final String label = switch (status) {
+      PurchaseStatus.draft => 'Borrador',
+      PurchaseStatus.confirmed => 'Confirmada',
+      PurchaseStatus.cancelled => 'Anulada',
     };
 
     return Chip(label: Text(label));
@@ -529,7 +533,7 @@ String _quantity(int milliUnits) {
   return trimmed.isEmpty ? '$whole' : '$whole.$trimmed';
 }
 
-String _money(int amount, String code, Currency? currency) {
+String _money(int amount, String code, domain_currency.Currency? currency) {
   final digits = currency?.decimalDigits ?? 2;
   final factor = _pow10(digits);
   final whole = amount ~/ factor;

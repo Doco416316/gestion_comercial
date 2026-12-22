@@ -3,14 +3,16 @@ import 'package:drift/drift.dart';
 
 import '../../../core/database/app_database.dart';
 import '../domain/sales_evolution.dart';
+import '../domain/repositories/sales_evolution_repository.dart' as domain;
 
-class SalesEvolutionRepository {
+class SalesEvolutionRepository implements domain.SalesEvolutionRepository {
   final AppDatabase _database;
 
   SalesEvolutionRepository(this._database);
 
   static final BigInt _maxSqliteInteger = BigInt.parse('9223372036854775807');
 
+  @override
   Stream<SalesEvolution> watchEvolution({
     required DateTime startDate,
     required DateTime endDate,

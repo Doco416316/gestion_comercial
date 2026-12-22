@@ -1,13 +1,16 @@
 import 'package:decimal/decimal.dart';
-import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
 import '../../customers/domain/entities/customer.dart' as domain;
-import '../../../core/providers/database_provider.dart';
-import '../domain/sale_payment_service.dart';
+import '../../products/domain/entities/product.dart' as product_domain;
+import '../domain/entities/currency.dart' as currency_domain;
+import '../domain/entities/sale.dart' as sale_domain;
+import '../domain/enums/sale_payment_type.dart';
+import '../application/use_cases/drafts/create_sale_draft.dart';
+import '../application/use_cases/details/add_sale_detail.dart';
+import '../application/use_cases/get_sale_line_catalog.dart';
 import '../../purchases/domain/purchase_calculation_service.dart';
 import 'providers/sales_providers.dart';
 
@@ -72,9 +75,9 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
   }
 
   Widget _buildForm(
-    List<Currency> currencies,
+    List<currency_domain.Currency> currencies,
     List<domain.Customer> customers,
-    List<Product> products,
+    List<product_domain.Product> products,
   ) {
     final selectedCurrency = currencies.firstWhere(
       (currency) => currency.code == _currencyCode,
@@ -226,25 +229,23 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
     ),
   );
 
-  Future<void> _createDraft(Currency currency) async {
+  Future<void> _createDraft(currency_domain.Currency currency) async {
     if (_paymentType == 'credit' && _customerId == null) {
       _showMessage('Selecciona un cliente para una venta a crédito.');
       return;
     }
     setState(() => _saving = true);
     try {
-      final id = await ref
-          .read(salesRepositoryProvider)
-          .createDraft(
-            customerId: _customerId,
-            saleDate: DateTime.now(),
-            currencyCode: currency.code,
-            paymentType: _paymentType == 'cash'
-                ? SalePaymentType.cash
-                : SalePaymentType.credit,
-            documentNumber: _documentController.text,
-            notes: _notesController.text,
-          );
+      final id = await CreateSaleDraft(ref.read(salesRepositoryProvider)).call(
+        customerId: _customerId,
+        saleDate: DateTime.now(),
+        currencyCode: currency.code,
+        paymentType: _paymentType == 'cash'
+            ? SalePaymentType.cash
+            : SalePaymentType.credit,
+        documentNumber: _documentController.text,
+        notes: _notesController.text,
+      );
       if (!mounted) return;
       context.go('/sales/detail', extra: id);
     } catch (error) {
@@ -266,57 +267,34 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
 Future<void> showAddSaleLineDialog({
   required BuildContext context,
   required WidgetRef ref,
-  required Sale sale,
+  required sale_domain.Sale sale,
 }) async {
-  final db = ref.read(appDatabaseProvider);
-  final products =
-      await (db.select(db.products)
-            ..where((row) => row.isActive.equals(true))
-            ..orderBy([(row) => OrderingTerm.asc(row.name)]))
-          .get();
-  if (!context.mounted) return;
-
-  final prices = <String, int>{};
-  final priceRows = await (db.select(
-    db.productPrices,
-  )..where((row) => row.currencyCode.equals(sale.currencyCode))).get();
-  for (final price in priceRows) {
-    prices[price.productId] = price.amountMinorUnits;
-  }
-  final stockRows = await db.select(db.inventoryBalances).get();
-  final stock = {
-    for (final row in stockRows) row.productId: row.quantityMilliUnits,
-  };
-  if (!context.mounted) return;
-
-  final currency = await (db.select(
-    db.currencies,
-  )..where((row) => row.code.equals(sale.currencyCode))).getSingle();
+  final catalog = await GetSaleLineCatalog(
+    ref.read(saleLineCatalogRepositoryProvider),
+  ).call(sale.currencyCode);
   if (!context.mounted) return;
 
   final result = await showDialog<_SaleLineInput>(
     context: context,
     builder: (_) => _AddSaleLineDialog(
-      products: products,
-      prices: prices,
-      stock: stock,
+      products: catalog.products,
+      prices: catalog.prices,
+      stock: catalog.stock,
       currencyCode: sale.currencyCode,
-      currencyDigits: currency.decimalDigits,
+      currencyDigits: catalog.currencyDigits,
     ),
   );
   if (result == null || !context.mounted) return;
 
   try {
-    await ref
-        .read(salesRepositoryProvider)
-        .addDetail(
-          saleId: sale.id,
-          productId: result.productId,
-          quantityMilliUnits: result.quantityMilliUnits,
-          unitPriceMinorUnits: result.unitPriceMinorUnits,
-          discount: result.discount,
-          tax: result.tax,
-        );
+    await AddSaleDetail(ref.read(salesRepositoryProvider)).call(
+      saleId: sale.id,
+      productId: result.productId,
+      quantityMilliUnits: result.quantityMilliUnits,
+      unitPriceMinorUnits: result.unitPriceMinorUnits,
+      discount: result.discount,
+      tax: result.tax,
+    );
   } catch (error) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -351,7 +329,7 @@ class _AddSaleLineDialog extends StatefulWidget {
     required this.currencyDigits,
   });
 
-  final List<Product> products;
+  final List<product_domain.Product> products;
   final Map<String, int> prices;
   final Map<String, int> stock;
   final String currencyCode;

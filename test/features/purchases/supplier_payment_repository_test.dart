@@ -488,4 +488,79 @@ void main() {
       expect(payments.first.notes, isNull);
     });
   });
+
+  group(
+    'SupplierPaymentRepository - fallos transaccionales y concurrencia',
+    () {
+      test('no conserva el pago si SQLite rechaza su inserción', () async {
+        await insertUsdCurrency();
+        await registerRate(currencyCode: 'USD', rate: '400');
+        final purchaseId = await createPurchase(currencyCode: 'USD');
+
+        // Fuerza un error de persistencia en la escritura del único registro
+        // financiero que realiza esta operación.
+        await database.customStatement('''
+        CREATE TRIGGER test_fail_supplier_payment_insert
+        BEFORE INSERT ON supplier_payments
+        BEGIN
+          SELECT RAISE(ABORT, 'forced supplier payment failure');
+        END;
+      ''');
+
+        await expectLater(
+          pay(
+            purchaseId: purchaseId,
+            amountMinorUnits: 2500,
+            currencyCode: 'USD',
+          ),
+          throwsA(isA<Exception>()),
+        );
+
+        expect(await paymentRepository.getByPurchase(purchaseId), isEmpty);
+        expect(await paymentRepository.getPaidAmount(purchaseId), 0);
+        expect(
+          await paymentRepository.getOutstandingBalance(purchaseId),
+          10000,
+        );
+      });
+
+      test(
+        'serializa pagos concurrentes y no supera el saldo pendiente',
+        () async {
+          await insertUsdCurrency();
+          await registerRate(currencyCode: 'USD', rate: '400');
+          final purchaseId = await createPurchase(currencyCode: 'USD');
+
+          Future<bool> attemptPayment() async {
+            try {
+              await pay(
+                purchaseId: purchaseId,
+                amountMinorUnits: 7000,
+                currencyCode: 'USD',
+              );
+              return true;
+            } catch (_) {
+              return false;
+            }
+          }
+
+          final results = await Future.wait([
+            attemptPayment(),
+            attemptPayment(),
+          ]);
+
+          expect(results.where((success) => success), hasLength(1));
+          expect(
+            await paymentRepository.getByPurchase(purchaseId),
+            hasLength(1),
+          );
+          expect(await paymentRepository.getPaidAmount(purchaseId), 7000);
+          expect(
+            await paymentRepository.getOutstandingBalance(purchaseId),
+            3000,
+          );
+        },
+      );
+    },
+  );
 }

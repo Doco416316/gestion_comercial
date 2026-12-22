@@ -1,0 +1,1 @@
+enum SaleAdjustmentType { fixed, percentage }

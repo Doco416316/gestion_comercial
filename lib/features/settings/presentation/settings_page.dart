@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/database/app_database.dart';
+import '../../../core/domain/entities/currency.dart';
 import '../../../core/providers/database_provider.dart';
 import '../data/database_backup_service.dart';
 import '../data/database_export_service.dart';
@@ -120,28 +120,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
     if (result == true) {
       try {
-        final repository = ref.read(currencyRepositoryProvider);
-
         if (currency == null) {
-          await repository.create(
-            code: codeValue,
-            name: nameValue,
-            symbol: symbolValue,
-            decimalDigits: digits,
-          );
+          await ref
+              .read(createCurrencyProvider)
+              .execute(
+                code: codeValue,
+                name: nameValue,
+                symbol: symbolValue,
+                decimalDigits: digits,
+              );
 
-          final currencies = await repository.watchAll().first;
+          final currencies = await ref
+              .read(getCurrenciesProvider)
+              .execute()
+              .first;
 
           if (currencies.where((c) => c.isBase).isEmpty) {
-            await repository.setBaseCurrency(codeValue);
+            await ref.read(setBaseCurrencyProvider).execute(codeValue);
           }
         } else {
-          await repository.updateDetails(
-            code: currency.code,
-            name: nameValue,
-            symbol: symbolValue,
-            decimalDigits: digits,
-          );
+          await ref
+              .read(updateCurrencyProvider)
+              .execute(
+                code: currency.code,
+                name: nameValue,
+                symbol: symbolValue,
+                decimalDigits: digits,
+              );
         }
 
         if (!mounted) return;
@@ -157,7 +162,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _setBase(Currency currency) async {
     try {
-      await ref.read(currencyRepositoryProvider).setBaseCurrency(currency.code);
+      await ref.read(setBaseCurrencyProvider).execute(currency.code);
 
       if (mounted) {
         _message('${currency.code} es ahora la moneda base.');
@@ -170,8 +175,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Future<void> _toggleActive(Currency currency) async {
     try {
       await ref
-          .read(currencyRepositoryProvider)
-          .setActive(currency.code, !currency.isActive);
+          .read(setCurrencyActiveProvider)
+          .execute(currency.code, !currency.isActive);
     } catch (error) {
       if (mounted) _message(_cleanError(error), isError: true);
     }
@@ -267,8 +272,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (result == true) {
       try {
         await ref
-            .read(exchangeRateRepositoryProvider)
-            .registerRate(
+            .read(registerExchangeRateProvider)
+            .execute(
               currencyCode: currency.code,
               rateToBase: Decimal.parse(rateValue.trim().replaceAll(',', '.')),
               effectiveAt: effectiveAt,

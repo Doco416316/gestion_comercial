@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../purchases/domain/purchase_calculation_service.dart';
+import '../../../core/domain/repositories/exchange_rate_lookup_repository.dart';
 import '../../settings/data/exchange_rate_repository.dart';
 import '../domain/sale_payment_service.dart';
 
@@ -16,7 +17,7 @@ class SalesRepository {
     required this._inventoryMovementCorrection,
     PurchaseCalculationService? calculationService,
     SalePaymentService? paymentService,
-    ExchangeRateRepository? exchangeRateRepository,
+    ExchangeRateLookupRepository? exchangeRateRepository,
   }) : _calculations = calculationService ?? PurchaseCalculationService(),
        _payments = paymentService ?? SalePaymentService(),
        _rates = exchangeRateRepository ?? ExchangeRateRepository(_db);
@@ -25,7 +26,7 @@ class SalesRepository {
   final InventoryMovementCorrection _inventoryMovementCorrection;
   final PurchaseCalculationService _calculations;
   final SalePaymentService _payments;
-  final ExchangeRateRepository _rates;
+  final ExchangeRateLookupRepository _rates;
   static const Uuid _uuid = Uuid();
   static final BigInt _maxInt = BigInt.parse('9223372036854775807');
 
@@ -39,7 +40,7 @@ class SalesRepository {
 
   Stream<List<Sale>> watchByStatus(String status) {
     if (!{'draft', 'confirmed', 'cancelled'}.contains(status)) {
-      throw ArgumentError('Estado de venta no vÃ¡lido: $status.');
+      throw ArgumentError('Estado de venta no válido: $status.');
     }
     return (_db.select(_db.sales)
           ..where((r) => r.status.equals(status))
@@ -101,7 +102,7 @@ class SalesRepository {
     if (paymentType == SalePaymentType.credit &&
         (customerId == null || customerId.trim().isEmpty)) {
       throw ArgumentError(
-        'Las ventas a crÃ©dito requieren un cliente registrado.',
+        'Las ventas a crédito requieren un cliente registrado.',
       );
     }
     return _db.transaction(() async {
@@ -146,7 +147,7 @@ class SalesRepository {
     if (paymentType == SalePaymentType.credit &&
         (customerId == null || customerId.trim().isEmpty)) {
       throw ArgumentError(
-        'Las ventas a crÃ©dito requieren un cliente registrado.',
+        'Las ventas a crédito requieren un cliente registrado.',
       );
     }
     await _db.transaction(() async {
@@ -177,7 +178,7 @@ class SalesRepository {
     });
   }
 
-  // LÃ­neas y recÃ¡lculo
+  // Líneas y recálculo
   Future<String> addDetail({
     required String saleId,
     required String productId,
@@ -387,7 +388,7 @@ class SalesRepository {
         : Decimal.zero;
 
     // Cada movimiento de salida actualiza el saldo mediante los triggers de inventario.
-    // Si cualquier lÃ­nea no tiene existencias, la transacción revierte toda la venta.
+    // Si cualquier línea no tiene existencias, la transacción revierte toda la venta.
     for (final detail in details) {
       final product = await _activeProduct(detail.productId);
       if (!product.trackInventory) {
@@ -419,7 +420,7 @@ class SalesRepository {
     if (payment.paidMinorUnits > 0) {
       final method = _required(
         initialPaymentMethod,
-        'El mÃ©todo de pago es obligatorio.',
+        'El método de pago es obligatorio.',
       );
       if (method.length > 40) {
         throw ArgumentError(
@@ -512,7 +513,7 @@ class SalesRepository {
     final code = _currencyCode(currencyCode);
     final method = _required(
       paymentMethod,
-      'El mÃ©todo de pago es obligatorio.',
+      'El método de pago es obligatorio.',
     );
     if (method.length > 40) {
       throw ArgumentError(

@@ -3,8 +3,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
 import 'sale_form_page.dart';
+import '../domain/entities/sale.dart' as sale_domain;
+import '../domain/entities/sale_detail.dart' as sale_detail_domain;
+import '../domain/entities/sale_payment.dart' as sale_payment_domain;
+import '../domain/entities/sale_refund.dart' as sale_refund_domain;
+import '../domain/entities/currency.dart' as currency_domain;
+import '../domain/enums/sale_status.dart';
+import '../domain/enums/sale_payment_type.dart';
+import '../application/use_cases/details/remove_sale_detail.dart';
+import '../application/use_cases/lifecycle/confirm_sale.dart';
+import '../application/use_cases/lifecycle/cancel_sale.dart';
+import '../application/use_cases/drafts/delete_sale_draft.dart';
+import '../application/use_cases/payments/register_sale_payment.dart';
+import '../application/use_cases/payments/register_sale_refund.dart';
 import 'providers/sales_providers.dart';
 
 class SaleDetailPage extends ConsumerWidget {
@@ -108,12 +120,12 @@ class SaleDetailPage extends ConsumerWidget {
   Widget _buildContent(
     BuildContext context,
     WidgetRef ref,
-    Sale sale,
-    List<SaleDetail> details,
-    List<SalePayment> payments,
-    List<SaleRefund> refunds,
-    List<Currency> currencies,
-    Currency? currency,
+    sale_domain.Sale sale,
+    List<sale_detail_domain.SaleDetail> details,
+    List<sale_payment_domain.SalePayment> payments,
+    List<sale_refund_domain.SaleRefund> refunds,
+    List<currency_domain.Currency> currencies,
+    currency_domain.Currency? currency,
     String customerName,
   ) {
     final paid = payments.fold<int>(
@@ -129,13 +141,13 @@ class SaleDetailPage extends ConsumerWidget {
     final refundable = paid - refunded;
 
     // Una venta cancelada ya no tiene deuda cobrable.
-    final balance = sale.status == 'cancelled'
+    final balance = sale.status == SaleStatus.cancelled
         ? 0
         : sale.totalMinorUnits - paid;
 
-    final isDraft = sale.status == 'draft';
-    final isConfirmed = sale.status == 'confirmed';
-    final isCancelled = sale.status == 'cancelled';
+    final isDraft = sale.status == SaleStatus.draft;
+    final isConfirmed = sale.status == SaleStatus.confirmed;
+    final isCancelled = sale.status == SaleStatus.cancelled;
 
     return Center(
       child: ConstrainedBox(
@@ -168,7 +180,9 @@ class SaleDetailPage extends ConsumerWidget {
                     _InfoRow(label: 'Fecha', value: _date(sale.saleDate)),
                     _InfoRow(
                       label: 'Condición',
-                      value: sale.paymentType == 'cash' ? 'Contado' : 'Crédito',
+                      value: sale.paymentType == SalePaymentType.cash
+                          ? 'Contado'
+                          : 'Crédito',
                     ),
                     _InfoRow(label: 'Moneda', value: sale.currencyCode),
                     if (sale.notes?.isNotEmpty == true)
@@ -471,13 +485,12 @@ class SaleDetailPage extends ConsumerWidget {
   Future<void> _removeDetail(
     BuildContext context,
     WidgetRef ref,
-    Sale sale,
-    SaleDetail detail,
+    sale_domain.Sale sale,
+    sale_detail_domain.SaleDetail detail,
   ) async {
     try {
-      await ref
-          .read(salesRepositoryProvider)
-          .removeDetail(saleId: sale.id, detailId: detail.id);
+      await RemoveSaleDetail(ref.read(salesRepositoryProvider))
+          .call(saleId: sale.id, detailId: detail.id);
     } catch (error) {
       if (context.mounted) {
         _snack(context, 'No se pudo quitar el producto: $error');
@@ -488,21 +501,21 @@ class SaleDetailPage extends ConsumerWidget {
   Future<void> _confirm(
     BuildContext context,
     WidgetRef ref,
-    Sale sale,
-    Currency? currency,
+    sale_domain.Sale sale,
+    currency_domain.Currency? currency,
   ) async {
     final payment = await showDialog<_PaymentEntry>(
       context: context,
       builder: (_) => _PaymentEntryDialog(
         title: 'Confirmar venta',
-        description: sale.paymentType == 'cash'
+        description: sale.paymentType == SalePaymentType.cash
             ? 'La venta de contado debe quedar pagada en su totalidad.'
             : 'Indica el abono inicial. Puedes registrar el resto después.',
-        initialAmountMinor: sale.paymentType == 'cash'
+        initialAmountMinor: sale.paymentType == SalePaymentType.cash
             ? sale.totalMinorUnits
             : 0,
         digits: currency?.decimalDigits ?? 2,
-        readOnlyAmount: sale.paymentType == 'cash',
+        readOnlyAmount: sale.paymentType == SalePaymentType.cash,
         actionLabel: 'Confirmar',
       ),
     );
@@ -512,13 +525,11 @@ class SaleDetailPage extends ConsumerWidget {
     }
 
     try {
-      await ref
-          .read(salesRepositoryProvider)
-          .confirmSale(
-            saleId: sale.id,
-            initialPaymentMinorUnits: payment.amountMinorUnits,
-            initialPaymentMethod: payment.method,
-          );
+      await ConfirmSale(ref.read(salesRepositoryProvider)).call(
+        saleId: sale.id,
+        initialPaymentMinorUnits: payment.amountMinorUnits,
+        initialPaymentMethod: payment.method,
+      );
 
       if (context.mounted) {
         _snack(context, 'Venta confirmada correctamente.');
@@ -533,8 +544,8 @@ class SaleDetailPage extends ConsumerWidget {
   Future<void> _registerPayment(
     BuildContext context,
     WidgetRef ref,
-    Sale sale,
-    Currency? currency,
+    sale_domain.Sale sale,
+    currency_domain.Currency? currency,
   ) async {
     final payment = await showDialog<_PaymentEntry>(
       context: context,
@@ -552,15 +563,13 @@ class SaleDetailPage extends ConsumerWidget {
     }
 
     try {
-      await ref
-          .read(salesRepositoryProvider)
-          .registerPayment(
-            saleId: sale.id,
-            amountMinorUnits: payment.amountMinorUnits,
-            currencyCode: sale.currencyCode,
-            paymentDate: DateTime.now(),
-            paymentMethod: payment.method,
-          );
+      await RegisterSalePayment(ref.read(salesRepositoryProvider)).call(
+        saleId: sale.id,
+        amountMinorUnits: payment.amountMinorUnits,
+        currencyCode: sale.currencyCode,
+        paymentDate: DateTime.now(),
+        paymentMethod: payment.method,
+      );
 
       if (context.mounted) {
         _snack(context, 'Abono registrado correctamente.');
@@ -575,8 +584,8 @@ class SaleDetailPage extends ConsumerWidget {
   Future<void> _registerRefund(
     BuildContext context,
     WidgetRef ref,
-    Sale sale,
-    List<Currency> currencies,
+    sale_domain.Sale sale,
+    List<currency_domain.Currency> currencies,
   ) async {
     if (currencies.isEmpty) {
       _snack(context, 'No hay monedas activas disponibles.');
@@ -604,17 +613,15 @@ class SaleDetailPage extends ConsumerWidget {
     }
 
     try {
-      await ref
-          .read(salesRepositoryProvider)
-          .registerRefund(
-            saleId: sale.id,
-            amountMinorUnits: refund.amountMinorUnits,
-            currencyCode: refund.currencyCode,
-            refundDate: DateTime.now(),
-            refundMethod: refund.method,
-            reference: refund.reference,
-            notes: refund.notes,
-          );
+      await RegisterSaleRefund(ref.read(salesRepositoryProvider)).call(
+        saleId: sale.id,
+        amountMinorUnits: refund.amountMinorUnits,
+        currencyCode: refund.currencyCode,
+        refundDate: DateTime.now(),
+        refundMethod: refund.method,
+        reference: refund.reference,
+        notes: refund.notes,
+      );
 
       if (context.mounted) {
         _snack(context, 'Devolución registrada correctamente.');
@@ -629,7 +636,7 @@ class SaleDetailPage extends ConsumerWidget {
   Future<void> _cancelSale(
     BuildContext context,
     WidgetRef ref,
-    Sale sale,
+    sale_domain.Sale sale,
   ) async {
     final reason = await showDialog<String>(
       context: context,
@@ -695,9 +702,8 @@ class SaleDetailPage extends ConsumerWidget {
     }
 
     try {
-      await ref
-          .read(salesRepositoryProvider)
-          .cancelSale(saleId: sale.id, reason: reason);
+      await CancelSale(ref.read(salesRepositoryProvider))
+          .call(saleId: sale.id, reason: reason);
 
       if (context.mounted) {
         _snack(context, 'Venta cancelada correctamente.');
@@ -712,7 +718,7 @@ class SaleDetailPage extends ConsumerWidget {
   Future<void> _deleteDraft(
     BuildContext context,
     WidgetRef ref,
-    Sale sale,
+    sale_domain.Sale sale,
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -739,7 +745,7 @@ class SaleDetailPage extends ConsumerWidget {
     }
 
     try {
-      await ref.read(salesRepositoryProvider).deleteDraft(sale.id);
+      await DeleteSaleDraft(ref.read(salesRepositoryProvider)).call(sale.id);
       if (context.mounted) {
         context.go('/sales');
       }
@@ -886,7 +892,7 @@ class _RefundEntryDialog extends StatefulWidget {
     required this.initialCurrencyCode,
   });
 
-  final List<Currency> currencies;
+  final List<currency_domain.Currency> currencies;
   final String initialCurrencyCode;
 
   @override
@@ -901,9 +907,8 @@ class _RefundEntryDialogState extends State<_RefundEntryDialog> {
 
   late String _currencyCode;
 
-  Currency get _selectedCurrency => widget.currencies.firstWhere(
-    (currency) => currency.code == _currencyCode,
-  );
+  currency_domain.Currency get _selectedCurrency => widget.currencies
+      .firstWhere((currency) => currency.code == _currencyCode);
 
   @override
   void initState() {
@@ -1078,13 +1083,13 @@ class _RefundEntryDialogState extends State<_RefundEntryDialog> {
 class _StatusChip extends StatelessWidget {
   const _StatusChip({required this.status});
 
-  final String status;
+  final SaleStatus status;
 
   @override
   Widget build(BuildContext context) {
     final (label, color) = switch (status) {
-      'confirmed' => ('Confirmada', Colors.green),
-      'cancelled' => ('Cancelada', Colors.red),
+      SaleStatus.confirmed => ('Confirmada', Colors.green),
+      SaleStatus.cancelled => ('Cancelada', Colors.red),
       _ => ('Borrador', Colors.orange),
     };
 
@@ -1182,12 +1187,12 @@ String _formatMajor(int minor, int digits) {
   return digits == 0 ? '$whole' : '$whole.$fraction';
 }
 
-String _money(int amount, String code, Currency? currency) {
+String _money(int amount, String code, currency_domain.Currency? currency) {
   final digits = currency?.decimalDigits ?? 2;
   return '${currency?.symbol ?? code} ${_formatMajor(amount, digits)}';
 }
 
-int _digitsFor(String code, List<Currency> currencies) {
+int _digitsFor(String code, List<currency_domain.Currency> currencies) {
   final matches = currencies.where((item) => item.code == code);
   return matches.isEmpty ? 2 : matches.first.decimalDigits;
 }

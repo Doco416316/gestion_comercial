@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:gestion_comercial/core/database/app_database.dart' as db;
+import 'package:gestion_comercial/features/purchases/domain/entities/purchase.dart' as domain_purchase;
+import 'package:gestion_comercial/features/purchases/domain/enums/purchase_status.dart';
 import 'package:gestion_comercial/features/customers/domain/entities/customer.dart';
 import 'package:gestion_comercial/features/customers/domain/enums/customer_type.dart';
 import 'package:gestion_comercial/features/customers/presentation/providers/customer_providers.dart';
@@ -234,7 +236,7 @@ Future<void> _pumpDashboard(
   List<db.Product> products = const [],
   List<InventoryStock> inventory = const [],
   List<db.Sale> sales = const [],
-  List<db.Purchase> purchases = const [],
+  List<domain_purchase.Purchase> purchases = const [],
   Stream<List<Customer>> Function()? customerStream,
 }) async {
   final testRouter = router ?? _createRouter();
@@ -251,7 +253,7 @@ Future<void> _pumpDashboard(
             .overrideWith((ref) => Stream.value(products)),
         inventoryStreamProvider.overrideWith((ref) => Stream.value(inventory)),
         salesStreamProvider.overrideWith((ref) => Stream.value(sales)),
-        purchasesStreamProvider.overrideWith((ref) => Stream.value(purchases)),
+        domainPurchasesStreamProvider.overrideWith((ref) => Stream.value(purchases)),
       ],
       child: MaterialApp.router(routerConfig: testRouter),
     ),
@@ -350,10 +352,10 @@ db.Sale _sale(String id, String status) {
   );
 }
 
-db.Purchase _purchase(String id, String status) {
+domain_purchase.Purchase _purchase(String id, String status) {
   final now = DateTime(2026, 1, 1);
 
-  return db.Purchase(
+  return domain_purchase.Purchase(
     id: id,
     supplierId: 'SUP-$id',
     purchaseDate: now,
@@ -363,7 +365,7 @@ db.Purchase _purchase(String id, String status) {
     discountMinorUnits: 0,
     taxMinorUnits: 0,
     totalMinorUnits: 1000,
-    status: status,
+    status: PurchaseStatus.values.byName(status),
     createdAt: now,
   );
 }

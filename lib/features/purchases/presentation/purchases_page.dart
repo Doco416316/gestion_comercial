@@ -1,10 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../../../core/database/app_database.dart';
-import 'providers/purchase_providers.dart';
-
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/domain/entities/currency.dart' as domain_currency;
+import '../../suppliers/domain/entities/supplier.dart' as domain_supplier;
+import '../domain/entities/purchase.dart' as domain;
+import '../domain/enums/purchase_status.dart';
+import 'providers/purchase_providers.dart';
 
 class PurchasesPage extends ConsumerStatefulWidget {
   const PurchasesPage({super.key});
@@ -18,7 +20,7 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final purchasesAsync = ref.watch(purchasesStreamProvider);
+    final purchasesAsync = ref.watch(domainPurchasesStreamProvider);
     final suppliersAsync = ref.watch(purchaseSuppliersProvider);
     final currenciesAsync = ref.watch(purchaseCurrenciesProvider);
 
@@ -26,7 +28,7 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) => _ErrorState(
         message: 'No se pudieron cargar las compras: $error',
-        onRetry: () => ref.invalidate(purchasesStreamProvider),
+        onRetry: () => ref.invalidate(domainPurchasesStreamProvider),
       ),
       data: (purchases) => suppliersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -47,13 +49,15 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
   }
 
   Widget _buildContent(
-    List<Purchase> purchases,
-    List<Supplier> suppliers,
-    List<Currency> currencies,
+    List<domain.Purchase> purchases,
+    List<domain_supplier.Supplier> suppliers,
+    List<domain_currency.Currency> currencies,
   ) {
     final filtered = _status == 'all'
         ? purchases
-        : purchases.where((purchase) => purchase.status == _status).toList();
+        : purchases
+              .where((purchase) => purchase.status.databaseValue == _status)
+              .toList();
 
     final supplierNames = {
       for (final supplier in suppliers) supplier.id: supplier.name,
@@ -145,9 +149,9 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
                           },
                           leading: CircleAvatar(
                             child: Icon(
-                              purchase.status == 'confirmed'
+                              purchase.status == PurchaseStatus.confirmed
                                   ? Icons.receipt_long_outlined
-                                  : purchase.status == 'cancelled'
+                                  : purchase.status == PurchaseStatus.cancelled
                                   ? Icons.block_outlined
                                   : Icons.edit_note_outlined,
                             ),
@@ -248,17 +252,16 @@ class _EmptyState extends StatelessWidget {
   );
 }
 
-String _statusLabel(String status) => switch (status) {
-  'draft' => 'Borrador',
-  'confirmed' => 'Confirmada',
-  'cancelled' => 'Anulada',
-  _ => status,
+String _statusLabel(PurchaseStatus status) => switch (status) {
+  PurchaseStatus.draft => 'Borrador',
+  PurchaseStatus.confirmed => 'Confirmada',
+  PurchaseStatus.cancelled => 'Anulada',
 };
 
 String _date(DateTime value) =>
     '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
 
-String _money(int amount, String code, Currency? currency) {
+String _money(int amount, String code, domain_currency.Currency? currency) {
   final digits = currency?.decimalDigits ?? 2;
   final factor = _pow10(digits);
   final whole = amount ~/ factor;
