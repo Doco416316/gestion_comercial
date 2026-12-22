@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../domain/financial_summary.dart';
 import '../domain/sales_evolution.dart';
+import 'reports_currency_formatter.dart';
 import 'providers/reports_providers.dart';
 
 class ReportsPage extends ConsumerStatefulWidget {
@@ -70,38 +71,22 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
   }
 
   String _formatAmount(int amountMinorUnits, FinancialSummary summary) {
-    final decimalDigits = summary.baseCurrencyDecimalDigits;
-    final factor = _minorUnitFactor(decimalDigits);
-
-    return NumberFormat.currency(
-      locale: 'es',
-      symbol: '${summary.baseCurrencySymbol} ',
-      decimalDigits: decimalDigits,
-    ).format(amountMinorUnits / factor);
+    return ReportsCurrencyFormatter.format(
+      amountMinorUnits: amountMinorUnits,
+      currencySymbol: summary.baseCurrencySymbol,
+      decimalDigits: summary.baseCurrencyDecimalDigits,
+    );
   }
 
   String _formatEvolutionAmount(
     int amountMinorUnits,
     SalesEvolution evolution,
   ) {
-    final decimalDigits = evolution.baseCurrencyDecimalDigits;
-    final factor = _minorUnitFactor(decimalDigits);
-
-    return NumberFormat.currency(
-      locale: 'es',
-      symbol: '${evolution.baseCurrencySymbol} ',
-      decimalDigits: decimalDigits,
-    ).format(amountMinorUnits / factor);
-  }
-
-  int _minorUnitFactor(int decimalDigits) {
-    var factor = 1;
-
-    for (var i = 0; i < decimalDigits; i++) {
-      factor *= 10;
-    }
-
-    return factor;
+    return ReportsCurrencyFormatter.format(
+      amountMinorUnits: amountMinorUnits,
+      currencySymbol: evolution.baseCurrencySymbol,
+      decimalDigits: evolution.baseCurrencyDecimalDigits,
+    );
   }
 
   @override
@@ -445,6 +430,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                         maximumTotal,
                         dateFormat,
                         colorScheme,
+                        evolution,
                       ),
                   ],
                 ),
@@ -468,6 +454,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     int maximumTotal,
     DateFormat dateFormat,
     ColorScheme colorScheme,
+    SalesEvolution evolution,
   ) {
     final ratio = point.totalBaseMinorUnits / maximumTotal;
     final barHeight = 140.0 * ratio;
@@ -478,7 +465,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
         message:
             '${dateFormat.format(point.periodStart)}\n'
             '${point.salesCount} ventas\n'
-            '${point.totalBaseMinorUnits} unidades menores',
+            '${_formatEvolutionAmount(point.totalBaseMinorUnits, evolution)}',
         child: Column(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.end,

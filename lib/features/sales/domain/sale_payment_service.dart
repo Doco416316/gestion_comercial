@@ -1,6 +1,8 @@
-enum SalePaymentType { cash, credit }
+import 'enums/sale_payment_type.dart';
+import 'enums/sale_payment_status.dart';
 
-enum SalePaymentStatus { unpaid, partial, paid, cancelled }
+export 'enums/sale_payment_type.dart';
+export 'enums/sale_payment_status.dart';
 
 /// Datos de pago inicial al registrar una venta.
 class SalePaymentInput {

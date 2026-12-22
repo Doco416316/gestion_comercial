@@ -3,13 +3,14 @@ import 'package:drift/drift.dart';
 
 import '../../../core/database/app_database.dart';
 import '../domain/financial_summary.dart';
+import '../domain/repositories/financial_summary_repository.dart' as domain;
 
 /// Consulta y consolida la información financiera de un período.
 ///
 /// Todos los importes devueltos se expresan en unidades monetarias menores
 /// de la moneda base. Las conversiones utilizan exclusivamente las tasas
 /// históricas almacenadas en cada operación.
-class FinancialSummaryRepository {
+class FinancialSummaryRepository implements domain.FinancialSummaryRepository {
   final AppDatabase _database;
 
   FinancialSummaryRepository(this._database);
@@ -17,6 +18,7 @@ class FinancialSummaryRepository {
   static final BigInt _maxSqliteInteger = BigInt.parse('9223372036854775807');
 
   /// Obtiene el resumen financiero entre dos fechas, ambas inclusive.
+  @override
   Future<FinancialSummary> getSummary({
     required DateTime startDate,
     required DateTime endDate,

@@ -742,4 +742,88 @@ void main() {
       },
     );
   });
+
+  group('PurchaseReceiptRepository - fallos transaccionales y concurrencia', () {
+    test(
+      'revierte cabecera y movimiento si falla la inserción del detalle',
+      () async {
+        await insertBaseCurrency();
+        final productId = await createProduct(id: 'rollback-product');
+        final purchaseId = await createConfirmedPurchase(
+          productQuantities: {productId: 1000},
+        );
+        final detail = (await purchaseRepository.getDetails(purchaseId)).single;
+
+        // El movimiento se inserta antes que el detalle. El trigger fuerza
+        // un fallo después de esa escritura para comprobar el rollback global.
+        await database.customStatement('''
+          CREATE TRIGGER test_fail_receipt_detail_insert
+          BEFORE INSERT ON purchase_receipt_details
+          BEGIN
+            SELECT RAISE(ABORT, 'forced receipt detail failure');
+          END;
+        ''');
+
+        await expectLater(
+          receiptRepository.createReceipt(
+            purchaseId: purchaseId,
+            lines: [
+              PurchaseReceiptLineInput(
+                purchaseDetailId: detail.id,
+                quantityMilliUnits: 600,
+              ),
+            ],
+          ),
+          throwsA(isA<Exception>()),
+        );
+
+        expect(await countReceipts(), 0);
+        expect(await countMovements(), 0);
+        expect(await getStock(productId), 0);
+        expect(
+          await receiptRepository.getReceivedQuantities(purchaseId),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'serializa recepciones concurrentes y no supera la cantidad pendiente',
+      () async {
+        await insertBaseCurrency();
+        final productId = await createProduct(id: 'concurrent-product');
+        final purchaseId = await createConfirmedPurchase(
+          productQuantities: {productId: 1000},
+        );
+        final detail = (await purchaseRepository.getDetails(purchaseId)).single;
+
+        Future<bool> attemptReceipt() async {
+          try {
+            await receiptRepository.createReceipt(
+              purchaseId: purchaseId,
+              lines: [
+                PurchaseReceiptLineInput(
+                  purchaseDetailId: detail.id,
+                  quantityMilliUnits: 700,
+                ),
+              ],
+            );
+            return true;
+          } catch (_) {
+            return false;
+          }
+        }
+
+        final results = await Future.wait([attemptReceipt(), attemptReceipt()]);
+
+        expect(results.where((success) => success), hasLength(1));
+        expect(await countReceipts(), 1);
+        expect(await countMovements(), 1);
+        expect(await getStock(productId), 700);
+        expect(await receiptRepository.getReceivedQuantities(purchaseId), {
+          detail.id: 700,
+        });
+      },
+    );
+  });
 }

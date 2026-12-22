@@ -3,8 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
+import '../../../core/domain/entities/currency.dart' as domain_currency;
+import '../../products/domain/entities/product.dart' as domain_product;
+import '../../suppliers/domain/entities/supplier.dart' as domain_supplier;
+import '../../purchases/domain/entities/purchase.dart' as domain_purchase;
+import '../../purchases/domain/entities/purchase_detail.dart' as domain_detail;
+import '../../purchases/domain/enums/purchase_status.dart';
 import '../../purchases/domain/purchase_calculation_service.dart';
+import '../../purchases/domain/value_objects/purchase_draft.dart';
+import '../../purchases/domain/value_objects/purchase_detail_draft.dart';
 import 'providers/purchase_providers.dart';
 
 class PurchaseFormPage extends ConsumerStatefulWidget {
@@ -92,7 +99,10 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
     ),
   );
 
-  Widget _buildHeader(List<Supplier> suppliers, List<Currency> currencies) {
+  Widget _buildHeader(
+    List<domain_supplier.Supplier> suppliers,
+    List<domain_currency.Currency> currencies,
+  ) {
     final selectedCurrency = currencies.firstWhere(
       (item) => item.code == _currencyCode,
       orElse: () => currencies.first,
@@ -218,7 +228,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
     );
   }
 
-  Future<void> _createDraft(Currency currency) async {
+  Future<void> _createDraft(domain_currency.Currency currency) async {
     if (_supplierId == null) {
       _showMessage('Selecciona un proveedor.');
       return;
@@ -228,17 +238,19 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
 
     try {
       final id = await ref
-          .read(purchaseRepositoryProvider)
-          .createDraft(
-            supplierId: _supplierId!,
-            purchaseDate: DateTime.now(),
-            currencyCode: currency.code,
-            documentNumber: _documentController.text.trim().isEmpty
-                ? null
-                : _documentController.text.trim(),
-            notes: _notesController.text.trim().isEmpty
-                ? null
-                : _notesController.text.trim(),
+          .read(createPurchaseDraftUseCaseProvider)
+          .call(
+            PurchaseDraft(
+              supplierId: _supplierId!,
+              purchaseDate: DateTime.now(),
+              currencyCode: currency.code,
+              documentNumber: _documentController.text.trim().isEmpty
+                  ? null
+                  : _documentController.text.trim(),
+              notes: _notesController.text.trim().isEmpty
+                  ? null
+                  : _notesController.text.trim(),
+            ),
           );
 
       if (!mounted) return;
@@ -256,7 +268,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
     final id = _purchaseId!;
 
     return ref
-        .watch(purchaseByIdProvider(id))
+        .watch(domainPurchaseByIdProvider(id))
         .when(
           loading: _loading,
           error: (error, _) => _loadError('compra', error),
@@ -266,7 +278,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
             }
 
             return ref
-                .watch(purchaseDetailsProvider(id))
+                .watch(domainPurchaseDetailsProvider(id))
                 .when(
                   loading: _loading,
                   error: (error, _) => _loadError('detalles', error),
@@ -276,9 +288,13 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
         );
   }
 
-  Widget _buildDraftContent(Purchase purchase, List<PurchaseDetail> details) {
+  Widget _buildDraftContent(
+    domain_purchase.Purchase purchase,
+    List<domain_detail.PurchaseDetail> details,
+  ) {
     final currencies =
-        ref.read(purchaseCurrenciesProvider).value ?? const <Currency>[];
+        ref.read(purchaseCurrenciesProvider).value ??
+        const <domain_currency.Currency>[];
 
     final currency = currencies.where(
       (item) => item.code == purchase.currencyCode,
@@ -287,11 +303,12 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
     final digits = currency.isEmpty ? 2 : currency.first.decimalDigits;
 
     final suppliers =
-        ref.read(purchaseSuppliersProvider).value ?? const <Supplier>[];
+        ref.read(purchaseSuppliersProvider).value ??
+        const <domain_supplier.Supplier>[];
 
     final supplier = suppliers.where((item) => item.id == purchase.supplierId);
 
-    final isDraft = purchase.status == 'draft';
+    final isDraft = purchase.status == PurchaseStatus.draft;
 
     return Center(
       child: ConstrainedBox(
@@ -482,16 +499,18 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
 
   Future<void> _addDetail() async {
     final purchase = await ref
-        .read(purchaseRepositoryProvider)
-        .findById(_purchaseId!);
+        .read(getPurchaseUseCaseProvider)
+        .call(_purchaseId!);
 
     if (purchase == null || !mounted) return;
 
     final products =
-        ref.read(purchaseProductsProvider).value ?? const <Product>[];
+        ref.read(purchaseProductsProvider).value ??
+        const <domain_product.Product>[];
 
     final currencies =
-        ref.read(purchaseCurrenciesProvider).value ?? const <Currency>[];
+        ref.read(purchaseCurrenciesProvider).value ??
+        const <domain_currency.Currency>[];
 
     final matching = currencies.where(
       (item) => item.code == purchase.currencyCode,
@@ -509,17 +528,21 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
     );
   }
 
-  Future<void> _editDetail(PurchaseDetail detail, int digits) async {
+  Future<void> _editDetail(
+    domain_detail.PurchaseDetail detail,
+    int digits,
+  ) async {
     final products =
-        ref.read(purchaseProductsProvider).value ?? const <Product>[];
+        ref.read(purchaseProductsProvider).value ??
+        const <domain_product.Product>[];
+
+    final purchase = _purchaseId == null
+        ? null
+        : await ref.read(getPurchaseUseCaseProvider).call(_purchaseId!);
 
     final result = await _showLineDialog(
       products: products,
-      currencyCode: _purchaseId == null
-          ? ''
-          : (await ref.read(purchaseRepositoryProvider).findById(_purchaseId!))
-                    ?.currencyCode ??
-                '',
+      currencyCode: purchase?.currencyCode ?? '',
       digits: digits,
       initialDetail: detail,
     );
@@ -528,16 +551,19 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
 
     try {
       await ref
-          .read(purchaseRepositoryProvider)
-          .updateDetail(
+          .read(updatePurchaseDetailUseCaseProvider)
+          .call(
             purchaseId: _purchaseId!,
             detailId: detail.id,
-            productId: result.productId,
-            quantityMilliUnits: result.quantityMilliUnits,
-            unitCostMinorUnits: result.unitCostMinorUnits,
-            discount: result.discount,
-            tax: result.tax,
+            draft: PurchaseDetailDraft(
+              productId: result.productId,
+              quantityMilliUnits: result.quantityMilliUnits,
+              unitCostMinorUnits: result.unitCostMinorUnits,
+              discount: result.discount,
+              tax: result.tax,
+            ),
           );
+      ref.invalidate(domainPurchaseByIdProvider(_purchaseId!));
     } catch (error) {
       if (mounted) {
         _showMessage('No se pudo actualizar el producto: $error');
@@ -546,10 +572,10 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
   }
 
   Future<_PurchaseLineInput?> _showLineDialog({
-    required List<Product> products,
+    required List<domain_product.Product> products,
     required String currencyCode,
     required int digits,
-    PurchaseDetail? initialDetail,
+    domain_detail.PurchaseDetail? initialDetail,
   }) {
     return showDialog<_PurchaseLineInput>(
       context: context,
@@ -566,15 +592,18 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
 
       try {
         await ref
-            .read(purchaseRepositoryProvider)
-            .addDetail(
+            .read(addPurchaseDetailUseCaseProvider)
+            .call(
               purchaseId: _purchaseId!,
-              productId: result.productId,
-              quantityMilliUnits: result.quantityMilliUnits,
-              unitCostMinorUnits: result.unitCostMinorUnits,
-              discount: result.discount,
-              tax: result.tax,
+              draft: PurchaseDetailDraft(
+                productId: result.productId,
+                quantityMilliUnits: result.quantityMilliUnits,
+                unitCostMinorUnits: result.unitCostMinorUnits,
+                discount: result.discount,
+                tax: result.tax,
+              ),
             );
+        ref.invalidate(domainPurchaseByIdProvider(_purchaseId!));
       } catch (error) {
         if (mounted) {
           _showMessage('No se pudo agregar el producto: $error');
@@ -586,7 +615,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
     });
   }
 
-  Future<void> _removeDetail(PurchaseDetail detail) async {
+  Future<void> _removeDetail(domain_detail.PurchaseDetail detail) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -611,8 +640,9 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
 
     try {
       await ref
-          .read(purchaseRepositoryProvider)
-          .removeDetail(purchaseId: _purchaseId!, detailId: detail.id);
+          .read(removePurchaseDetailUseCaseProvider)
+          .call(purchaseId: _purchaseId!, detailId: detail.id);
+      ref.invalidate(domainPurchaseByIdProvider(_purchaseId!));
     } catch (error) {
       if (mounted) {
         _showMessage('No se pudo eliminar el producto: $error');
@@ -647,7 +677,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
     setState(() => _saving = true);
 
     try {
-      await ref.read(purchaseRepositoryProvider).confirmPurchase(_purchaseId!);
+      await ref.read(confirmPurchaseUseCaseProvider).call(_purchaseId!);
 
       if (!mounted) return;
 
@@ -692,10 +722,10 @@ class _PurchaseLineDialog extends StatefulWidget {
     this.initialDetail,
   });
 
-  final List<Product> products;
+  final List<domain_product.Product> products;
   final String currencyCode;
   final int digits;
-  final PurchaseDetail? initialDetail;
+  final domain_detail.PurchaseDetail? initialDetail;
 
   @override
   State<_PurchaseLineDialog> createState() => _PurchaseLineDialogState();
@@ -729,16 +759,16 @@ class _PurchaseLineDialogState extends State<_PurchaseLineDialog> {
       text: _formatMajor(detail?.unitCostMinorUnits ?? 0, widget.digits),
     );
 
-    _discountType = detail?.discountType ?? 'fixed';
-    _taxType = detail?.taxType ?? 'fixed';
+    _discountType = detail?.discountType.name ?? 'fixed';
+    _taxType = detail?.taxType.name ?? 'fixed';
 
     _discountController = TextEditingController(
       text: detail == null
           ? '0'
           : _formatAdjustment(
-              detail.discountType,
+              detail.discountType.name,
               detail.discountMinorUnits,
-              detail.discountRate,
+              detail.discountRate?.toString(),
               widget.digits,
             ),
     );
@@ -747,9 +777,9 @@ class _PurchaseLineDialogState extends State<_PurchaseLineDialog> {
       text: detail == null
           ? '0'
           : _formatAdjustment(
-              detail.taxType,
+              detail.taxType.name,
               detail.taxMinorUnits,
-              detail.taxRate,
+              detail.taxRate?.toString(),
               widget.digits,
             ),
     );

@@ -24,7 +24,7 @@ void main() {
           productsStreamProvider(false).overrideWith((ref) => Stream.value([])),
           inventoryStreamProvider.overrideWith((ref) => Stream.value([])),
           salesStreamProvider.overrideWith((ref) => Stream.value([])),
-          purchasesStreamProvider.overrideWith((ref) => Stream.value([])),
+          domainPurchasesStreamProvider.overrideWith((ref) => Stream.value([])),
         ],
         child: const GestionComercialApp(),
       ),

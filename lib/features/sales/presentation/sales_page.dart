@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/database/app_database.dart';
-import '../../customers/domain/entities/customer.dart' as domain;
+import '../../customers/domain/entities/customer.dart' as customer_domain;
+import '../domain/entities/currency.dart' as currency_domain;
+import '../domain/entities/sale.dart' as sale_domain;
 import 'providers/sales_providers.dart';
 
 class SalesPage extends ConsumerStatefulWidget {
@@ -18,7 +19,7 @@ class _SalesPageState extends ConsumerState<SalesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final salesAsync = ref.watch(salesStreamProvider);
+    final salesAsync = ref.watch(domainSalesStreamProvider);
     final customersAsync = ref.watch(salesCustomersProvider);
     final currenciesAsync = ref.watch(salesCurrenciesProvider);
 
@@ -26,7 +27,7 @@ class _SalesPageState extends ConsumerState<SalesPage> {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) => _ErrorState(
         message: 'No se pudieron cargar las ventas: $error',
-        onRetry: () => ref.invalidate(salesStreamProvider),
+        onRetry: () => ref.invalidate(domainSalesStreamProvider),
       ),
       data: (sales) => customersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -47,13 +48,13 @@ class _SalesPageState extends ConsumerState<SalesPage> {
   }
 
   Widget _buildContent(
-    List<Sale> sales,
-    List<domain.Customer> customers,
-    List<Currency> currencies,
+    List<sale_domain.Sale> sales,
+    List<customer_domain.Customer> customers,
+    List<currency_domain.Currency> currencies,
   ) {
     final filtered = _status == 'all'
         ? sales
-        : sales.where((sale) => sale.status == _status).toList();
+        : sales.where((sale) => sale.status.name == _status).toList();
     final customerNames = {for (final c in customers) c.id: c.name};
     final currencyByCode = {for (final c in currencies) c.code: c};
 
@@ -134,9 +135,9 @@ class _SalesPageState extends ConsumerState<SalesPage> {
                           ),
                           leading: CircleAvatar(
                             child: Icon(
-                              sale.status == 'confirmed'
+                              sale.status.name == 'confirmed'
                                   ? Icons.receipt_long_outlined
-                                  : sale.status == 'cancelled'
+                                  : sale.status.name == 'cancelled'
                                   ? Icons.block_outlined
                                   : Icons.edit_note_outlined,
                             ),
@@ -148,7 +149,7 @@ class _SalesPageState extends ConsumerState<SalesPage> {
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(
-                            '$customerName\n${_date(sale.saleDate)} · ${_statusLabel(sale.status)}',
+                            '$customerName\n${_date(sale.saleDate)} · ${_statusLabel(sale.status.name)}',
                           ),
                           isThreeLine: true,
                           trailing: Column(
@@ -246,7 +247,7 @@ String _statusLabel(String status) => switch (status) {
 String _date(DateTime value) =>
     '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
 
-String _money(int amount, String code, Currency? currency) {
+String _money(int amount, String code, currency_domain.Currency? currency) {
   final digits = currency?.decimalDigits ?? 2;
   final factor = _pow10(digits);
   final whole = amount ~/ factor;

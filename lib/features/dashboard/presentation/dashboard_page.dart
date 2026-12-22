@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:gestion_comercial/features/customers/presentation/providers/customer_providers.dart';
 import 'package:gestion_comercial/features/inventory/presentation/providers/inventory_providers.dart';
 import 'package:gestion_comercial/features/products/presentation/providers/product_providers.dart';
+import 'package:gestion_comercial/features/purchases/domain/enums/purchase_status.dart';
 import 'package:gestion_comercial/features/purchases/presentation/providers/purchase_providers.dart';
 import 'package:gestion_comercial/features/sales/presentation/providers/sales_providers.dart';
 import 'package:gestion_comercial/features/suppliers/presentation/providers/supplier_providers.dart';
@@ -19,7 +20,7 @@ class DashboardPage extends ConsumerWidget {
     final products = ref.watch(productsStreamProvider(false));
     final inventory = ref.watch(inventoryStreamProvider);
     final sales = ref.watch(salesStreamProvider);
-    final purchases = ref.watch(purchasesStreamProvider);
+    final purchases = ref.watch(domainPurchasesStreamProvider);
 
     final metrics = <_DashboardMetricData>[
       _DashboardMetricData(
@@ -74,19 +75,22 @@ class DashboardPage extends ConsumerWidget {
         title: 'Compras confirmadas',
         icon: Icons.shopping_bag_outlined,
         value: purchases.whenData(
-          (items) => items.where((item) => item.status == 'confirmed').length,
+          (items) => items
+              .where((item) => item.status == PurchaseStatus.confirmed)
+              .length,
         ),
         route: '/purchases',
-        onRetry: () => ref.invalidate(purchasesStreamProvider),
+        onRetry: () => ref.invalidate(domainPurchasesStreamProvider),
       ),
       _DashboardMetricData(
         title: 'Compras en borrador',
         icon: Icons.pending_actions_outlined,
         value: purchases.whenData(
-          (items) => items.where((item) => item.status == 'draft').length,
+          (items) =>
+              items.where((item) => item.status == PurchaseStatus.draft).length,
         ),
         route: '/purchases',
-        onRetry: () => ref.invalidate(purchasesStreamProvider),
+        onRetry: () => ref.invalidate(domainPurchasesStreamProvider),
       ),
       _DashboardMetricData(
         title: 'Ventas canceladas',
@@ -101,10 +105,12 @@ class DashboardPage extends ConsumerWidget {
         title: 'Compras canceladas',
         icon: Icons.remove_shopping_cart_outlined,
         value: purchases.whenData(
-          (items) => items.where((item) => item.status == 'cancelled').length,
+          (items) => items
+              .where((item) => item.status == PurchaseStatus.cancelled)
+              .length,
         ),
         route: '/purchases',
-        onRetry: () => ref.invalidate(purchasesStreamProvider),
+        onRetry: () => ref.invalidate(domainPurchasesStreamProvider),
       ),
     ];
 
